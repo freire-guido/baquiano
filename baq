@@ -1,0 +1,491 @@
+#!/usr/bin/env python3
+"""baq: a tiny shared board for overseeing research agents (stdlib only).
+
+Agents post to the board from the shell; `baq serve` shows it to the human as
+a dashboard. All state lives in .baquiano/board.json in the project root.
+The board only records and displays: it never runs or judges anything.
+"""
+import argparse
+import fcntl
+import json
+import mimetypes
+import os
+import re
+import shutil
+import sys
+import time
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote, urlparse
+
+HERE = Path(__file__).resolve().parent
+# Hypotheses group experiments; experiments are the lanes; tasks are the cards on them.
+KINDS = {"hypothesis": "H", "experiment": "E", "task": "T"}
+STATUSES = ["planned", "running", "blocked", "done"]  # of a task
+MAX_ATTACH = 25 * 1024 * 1024
+
+
+class Err(Exception):
+    pass
+
+
+def now():
+    return int(time.time())
+
+
+def human():
+    return os.environ.get("USER") or "human"
+
+
+def ago(ts):
+    s = max(0, now() - ts)
+    for unit, n in (("d", 86400), ("h", 3600), ("m", 60)):
+        if s >= n:
+            return f"{s // n}{unit} ago"
+    return "just now"
+
+
+def short(text, n=70):
+    text = " ".join(text.split())
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+# ---------------------------------------------------------------- store
+
+def find_dir():
+    if os.environ.get("BAQ_DIR"):
+        d = Path(os.environ["BAQ_DIR"])
+        if not (d / "board.json").exists():
+            raise Err(f"BAQ_DIR={d} has no board.json")
+        return d
+    here = Path.cwd()
+    for p in [here, *here.parents]:
+        if (p / ".baquiano" / "board.json").exists():
+            return p / ".baquiano"
+    raise Err("no board here: run `baq init` in the project root (or set BAQ_DIR)")
+
+
+@contextmanager
+def board(d, write=False):
+    """Read the board under a file lock; with write=True, save it if it changed."""
+    with open(d / "lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX if write else fcntl.LOCK_SH)
+        raw = (d / "board.json").read_text()
+        b = json.loads(raw)
+        yield b
+        if write and json.dumps(b, indent=1) != raw:
+            b["rev"] += 1
+            tmp = d / "board.json.tmp"
+            tmp.write_text(json.dumps(b, indent=1))
+            os.replace(tmp, d / "board.json")
+
+
+def get(b, cid):
+    card = b["cards"].get(str(cid).upper())
+    if not card:
+        raise Err(f"no card {cid}")
+    return card
+
+
+def parent_id(b, cid, kind):
+    if not cid:
+        return None
+    card = get(b, cid)
+    if card["kind"] != kind:
+        raise Err(f"{card['id']} is not {'an' if kind[0] == 'e' else 'a'} {kind}")
+    return card["id"]
+
+
+def make_post(kind, text, by, role):
+    post = {"kind": kind, "by": by, "role": role, "text": text, "ts": now()}
+    if role == "human":
+        post["seen_by"] = []  # agents that have read it via `baq inbox`
+    return post
+
+
+def add_card(b, kind, title, by, body="", parent=None, status=None, agent=None):
+    if kind not in KINDS:
+        raise Err("kind must be hypothesis, experiment or task")
+    title = str(title).strip()
+    if not title:
+        raise Err("title required")
+    prefix = KINDS[kind]
+    card = {"kind": kind, "title": title, "body": str(body).strip(), "by": by,
+            "created": now(), "updated": now(), "posts": []}
+    if kind == "experiment":
+        card["hypothesis"] = parent_id(b, parent, "hypothesis")
+    if kind == "task":
+        if not parent:
+            raise Err("a task needs an experiment")
+        if (status or STATUSES[0]) not in STATUSES:
+            raise Err(f"status must be one of: {', '.join(STATUSES)}")
+        card.update(experiment=parent_id(b, parent, "experiment"),
+                    status=status or STATUSES[0], agent=agent)
+    b["seq"][prefix] = b["seq"].get(prefix, 0) + 1
+    card = {"id": f"{prefix}{b['seq'][prefix]}", **card}
+    b["cards"][card["id"]] = card
+    return card
+
+
+def update(b, cid, fields, by, role):
+    card = get(b, cid)
+    for k, v in fields.items():
+        if k == "status":
+            if card["kind"] != "task":
+                raise Err(f"{card['id']} is {card['kind']}: only tasks have a status")
+            if v not in STATUSES:
+                raise Err(f"status must be one of: {', '.join(STATUSES)}")
+            if v != card["status"]:
+                for p in card["posts"]:  # leaving `blocked` settles its blockers
+                    if p["kind"] == "blocker":
+                        p["open"] = False
+                card["posts"].append(make_post("status", f"{card['status']} → {v}", by, role))
+        elif k == "hypothesis":
+            if card["kind"] != "experiment":
+                raise Err("only experiments belong to a hypothesis")
+            v = parent_id(b, v, "hypothesis")
+        elif k in ("title", "body"):
+            v = str(v).strip()
+            if k == "title" and not v:
+                raise Err("title required")
+        elif k == "archived":
+            v = bool(v)
+        else:
+            raise Err(f"cannot set {k}")
+        card[k] = v
+    if role == "agent" and card["kind"] == "task" and not card["agent"]:
+        card["agent"] = by  # first agent to move an unclaimed task owns it
+    card["updated"] = now()
+    return card
+
+
+def add_post(b, cid, kind, text, by, role, files=None, re_idx=None):
+    card = get(b, cid)
+    text = str(text).strip()
+    if not text and not files:
+        raise Err("empty post")
+    post = make_post(kind, text, by, role)
+    if files:
+        post["files"] = files
+    if kind in ("question", "blocker"):
+        post["open"] = True  # until the human replies or dismisses it
+    if kind == "blocker":
+        if card["kind"] != "task":
+            raise Err("only tasks can be blocked; use `baq ask` here")
+        card["status"] = "blocked"
+        if role == "agent" and not card["agent"]:
+            card["agent"] = by
+    if re_idx is not None:
+        if not (isinstance(re_idx, int) and 0 <= re_idx < len(card["posts"])):
+            raise Err(f"no post #{re_idx} on {card['id']}")
+        if "open" in card["posts"][re_idx]:
+            card["posts"][re_idx]["open"] = False
+        post["re"] = re_idx
+    card["posts"].append(post)
+    card["updated"] = post["ts"]
+    return card, len(card["posts"]) - 1
+
+
+def attach(d, paths):
+    """Copy files into the board so the evidence survives later overwrites."""
+    names = []
+    for p in paths or []:
+        src = Path(p)
+        if not src.is_file():
+            raise Err(f"no such file: {p}")
+        if src.stat().st_size > MAX_ATTACH:
+            raise Err(f"{p} is over 25 MB: attach a plot or summary and mention big artifacts by path")
+        (d / "files").mkdir(exist_ok=True)
+        name = f"{time.time_ns() // 1000:x}-{src.name}"
+        shutil.copyfile(src, d / "files" / name)
+        names.append(name)
+    return names
+
+
+# ---------------------------------------------------------------- text views
+
+def task_line(t):
+    n = sum(p["kind"] == "result" for p in t["posts"])
+    owner = "@" + t["agent"] if t["agent"] else "unclaimed"
+    return (f"{t['id']} [{t['status']}] {t['title']} ({owner}"
+            + (f", {n} result{'s' * (n > 1)})" if n else ")"))
+
+
+def show_board(b):
+    cards = [c for c in b["cards"].values() if not c.get("archived")]
+    out = [b["cards"]["P"]["title"]]
+    asks = [(c, i, p) for c in cards for i, p in enumerate(c["posts"]) if p.get("open")]
+    if asks:
+        out.append(f"\nWaiting on the human ({len(asks)}):")
+        out += [f"  {c['id']}#{i} {p['kind']} by {p['by']}, {ago(p['ts'])}: {short(p['text'])}"
+                for c, i, p in asks]
+    hyps = [c for c in cards if c["kind"] == "hypothesis"]
+    exps = [c for c in cards if c["kind"] == "experiment"]
+    for hy in [*hyps, None]:
+        mine = [e for e in exps if e["hypothesis"] == (hy["id"] if hy else None)]
+        if hy:
+            out.append(f"\n{hy['id']} {hy['title']}")
+        elif mine:
+            out.append("\n(no hypothesis)")
+        for e in mine:
+            out.append(f"  {e['id']} {e['title']}")
+            out += ["    " + task_line(t) for t in cards if t.get("experiment") == e["id"]]
+    if not exps:
+        out.append("\n(no experiments yet: add one with `baq exp`, then tasks with `baq task`)")
+    return "\n".join(out)
+
+
+def show_card(b, cid):
+    c = get(b, cid)
+    out = [f"{c['id']} {c['title']}"]
+    if c["kind"] == "task":
+        out = [task_line(c) + f", in {c['experiment']} {b['cards'][c['experiment']]['title']}"]
+    elif c["kind"] == "experiment" and c["hypothesis"]:
+        out[0] += f" (under {c['hypothesis']})"
+    if c["body"]:
+        out.append(c["body"])
+    out += [f"  {e['id']} {e['title']}" for e in b["cards"].values() if e.get("hypothesis") == c["id"]]
+    out += ["  " + task_line(t) for t in b["cards"].values() if t.get("experiment") == c["id"]]
+    for i, p in enumerate(c["posts"]):
+        tags = (" [open]" if p.get("open") else "") + (f" re #{p['re']}" if "re" in p else "")
+        out.append(f"\n#{i} {p['kind']} by {p['by']}, {ago(p['ts'])}{tags}:\n{p['text']}")
+        if p.get("files"):
+            out.append("files: " + ", ".join(".baquiano/files/" + f for f in p["files"]))
+    return "\n".join(out)
+
+
+def inbox(d, me, peek=False):
+    """Unread posts from the human on this agent's cards and on shared cards."""
+    with board(d, write=not peek) as b:
+        found = []
+        for c in b["cards"].values():
+            if c.get("agent") not in (None, me):
+                continue
+            for p in c["posts"]:
+                if p["role"] == "human" and me not in p["seen_by"]:
+                    found.append((p["ts"], c, p))
+                    if not peek:
+                        p["seen_by"].append(me)
+        lines = []
+        for _, c, p in sorted(found, key=lambda x: x[0]):
+            ctx = ""
+            if "re" in p:
+                target = c["posts"][p["re"]]
+                ctx = f' (re your {target["kind"]}: "{short(target["text"], 50)}")'
+            text = "set status " + p["text"] if p["kind"] == "status" else p["text"]
+            lines.append(f"{c['id']} \"{short(c['title'], 40)}\": {p['by']}, {ago(p['ts'])}{ctx}:\n  {text}")
+        return "\n".join(lines) or "inbox empty"
+
+
+def wait_reply(d, cid, idx, secs, me):
+    end = time.time() + secs
+    while True:
+        with board(d) as b:
+            closed = not b["cards"][cid]["posts"][idx].get("open")
+        if closed:
+            break
+        if time.time() >= end:
+            print(f"no reply after {secs}s: work on something else and check `baq inbox` later")
+            return
+        time.sleep(2)
+    with board(d, write=True) as b:
+        replies = [p for p in b["cards"][cid]["posts"] if p.get("re") == idx]
+        for p in replies:
+            if "seen_by" in p and me not in p["seen_by"]:
+                p["seen_by"].append(me)
+    print("\n".join(f"{p['by']}: {p['text']}" for p in replies) or "dismissed without a reply")
+
+
+# ---------------------------------------------------------------- dashboard server
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def reply(self, code, body, ctype="application/json", headers=()):
+        if not isinstance(body, bytes):
+            body = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for k, v in headers:
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def host_ok(self):
+        # When bound to loopback, refuse other Host names (DNS rebinding).
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+        return not self.server.local_only or host in ("localhost", "127.0.0.1")
+
+    def do_GET(self):
+        d, path = self.server.dir, urlparse(self.path).path
+        if not self.host_ok():
+            return self.reply(403, {"error": "forbidden"})
+        if path == "/":
+            return self.reply(200, (HERE / "dashboard.html").read_bytes(),
+                              "text/html; charset=utf-8", [("Cache-Control", "no-store")])
+        if path == "/api/board":
+            return self.reply(200, (d / "board.json").read_bytes(),
+                              headers=[("Cache-Control", "no-store")])
+        if path.startswith("/files/"):
+            f = d / "files" / Path(unquote(path[7:])).name
+            if f.is_file():
+                # Attachments are agent-made: open them sandboxed, off our origin.
+                return self.reply(200, f.read_bytes(),
+                                  mimetypes.guess_type(f.name)[0] or "application/octet-stream",
+                                  [("Content-Security-Policy", "sandbox allow-scripts"),
+                                   ("Cache-Control", "max-age=31536000, immutable")])
+        self.reply(404, {"error": "not found"})
+
+    def do_POST(self):
+        # Posts made here reach agents as the human's word, so only our own page may write.
+        origin = self.headers.get("Origin")
+        if (not self.host_ok()
+                or self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json"
+                or (origin and urlparse(origin).netloc != self.headers.get("Host"))):
+            return self.reply(403, {"error": "forbidden"})
+        me, out = self.server.human, {}
+        try:
+            a = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+            with board(self.server.dir, write=True) as b:
+                op = a.get("op")
+                if op == "card":
+                    card = add_card(b, a["kind"], a["title"], me, a.get("body", ""), a.get("parent"))
+                    out = {"id": card["id"]}
+                elif op == "update":
+                    update(b, a["id"], a["fields"], me, "human")
+                elif op == "post":
+                    kind = "note" if a.get("re") is None else "reply"
+                    add_post(b, a["id"], kind, a["text"], me, "human", re_idx=a.get("re"))
+                elif op == "close":
+                    get(b, a["id"])["posts"][a["idx"]]["open"] = False
+                else:
+                    raise Err("unknown op")
+        except (Err, KeyError, IndexError, TypeError, ValueError, AttributeError) as e:
+            return self.reply(400, {"error": str(e) or type(e).__name__})
+        self.reply(200, out)
+
+
+def serve(d, host, port):
+    try:
+        srv = ThreadingHTTPServer((host, port), Handler)
+    except OSError as e:
+        raise Err(f"cannot listen on {host}:{port}: {e.strerror}")
+    srv.dir, srv.human = d, human()
+    srv.local_only = host in ("127.0.0.1", "localhost")
+    shown = "localhost" if srv.local_only else host
+    print(f"board for {d.parent}: http://{shown}:{port}", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+# ---------------------------------------------------------------- cli
+
+def parse():
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--as", dest="me", metavar="NAME",
+                        default=os.environ.get("BAQ_AGENT", "agent"),
+                        help="your agent name (default: $BAQ_AGENT or 'agent')")
+    ap = argparse.ArgumentParser(prog="baq", description=__doc__.strip().split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True, metavar="command")
+
+    def cmd(name, text):
+        return sub.add_parser(name, help=text, description=text, parents=[common])
+
+    c = cmd("init", "create a board in the current directory")
+    c.add_argument("name", nargs="?", help="project name (default: directory name)")
+    c = cmd("serve", "run the dashboard")
+    c.add_argument("--port", type=int, default=8787)
+    c.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to expose it beyond this machine")
+    c = cmd("show", "print the whole board, or one card with its thread")
+    c.add_argument("id", nargs="?")
+    c = cmd("inbox", "print unread messages from the human and mark them read")
+    c.add_argument("--peek", action="store_true", help="do not mark them read")
+    c = cmd("hyp", "add a hypothesis")
+    c.add_argument("title")
+    c.add_argument("-m", "--body", default="")
+    c = cmd("exp", "add an experiment (a lane on the board)")
+    c.add_argument("title")
+    c.add_argument("-m", "--body", default="")
+    c.add_argument("-H", "--hyp", metavar="ID", help="hypothesis it belongs to")
+    c = cmd("task", "add a task or step to an experiment (owned by you)")
+    c.add_argument("experiment", metavar="EXPERIMENT", help="id of its experiment, e.g. E1")
+    c.add_argument("title")
+    c.add_argument("-m", "--body", default="")
+    c.add_argument("-s", "--status", choices=STATUSES, default="planned")
+    c = cmd("status", "set a task's status")
+    c.add_argument("id")
+    c.add_argument("status")
+    for name, text in (("note", "post a progress note"),
+                       ("result", "post a result (what was run and what was observed)"),
+                       ("ask", "ask the human a question"),
+                       ("block", "mark a task blocked until the human responds")):
+        c = cmd(name, text)
+        c.add_argument("id", nargs="?", help="card id (default: P, the project thread)")
+        c.add_argument("text", help="the post; '-' reads it from stdin")
+        c.add_argument("-f", "--file", action="append", default=[],
+                       help="attach a file, e.g. a plot (repeatable)")
+        if name in ("ask", "block"):
+            c.add_argument("--wait", type=int, default=0, metavar="SECS",
+                           help="wait up to SECS for the reply and print it")
+    return ap.parse_args()
+
+
+def run(a):
+    if a.cmd == "init":
+        d = Path.cwd() / ".baquiano"
+        if (d / "board.json").exists():
+            raise Err(f"a board already exists at {d}")
+        (d / "files").mkdir(parents=True, exist_ok=True)
+        project = {"id": "P", "kind": "project", "title": a.name or Path.cwd().name, "body": "",
+                   "by": human(), "created": now(), "updated": now(), "posts": []}
+        b = {"rev": 0, "seq": {}, "cards": {"P": project}}
+        (d / "board.json").write_text(json.dumps(b, indent=1))
+        print(f"created {d}\nnext: baq serve")
+        return
+    d = find_dir()
+    if a.cmd == "serve":
+        serve(d, a.host, a.port)
+    elif a.cmd == "show":
+        with board(d) as b:
+            print(show_card(b, a.id) if a.id else show_board(b))
+    elif a.cmd == "inbox":
+        print(inbox(d, a.me, a.peek))
+    elif a.cmd in ("hyp", "exp", "task"):
+        with board(d, write=True) as b:
+            if a.cmd == "hyp":
+                card = add_card(b, "hypothesis", a.title, a.me, a.body)
+            elif a.cmd == "exp":
+                card = add_card(b, "experiment", a.title, a.me, a.body, a.hyp)
+            else:
+                card = add_card(b, "task", a.title, a.me, a.body, a.experiment, a.status, agent=a.me)
+            print(card["id"])
+    elif a.cmd == "status":
+        with board(d, write=True) as b:
+            card = update(b, a.id, {"status": a.status}, a.me, "agent")
+            print(f"{card['id']} is {card['status']}")
+    else:  # note, result, ask, block
+        if a.id is None and re.fullmatch(r"[HETPhetp]\d*", a.text):
+            raise Err(f'missing text: baq {a.cmd} {a.text} "..."')
+        text = sys.stdin.read() if a.text == "-" else a.text
+        kind = {"ask": "question", "block": "blocker"}.get(a.cmd, a.cmd)
+        with board(d, write=True) as b:
+            get(b, a.id or "P")  # fail before copying attachments
+        files = attach(d, a.file)
+        with board(d, write=True) as b:
+            card, idx = add_post(b, a.id or "P", kind, text, a.me, "agent", files)
+        print(f"posted {card['id']}#{idx}")
+        if getattr(a, "wait", 0):
+            wait_reply(d, card["id"], idx, a.wait, a.me)
+
+
+if __name__ == "__main__":
+    try:
+        run(parse())
+    except Err as e:
+        sys.exit(f"baq: {e}")

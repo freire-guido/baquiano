@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>baquiano</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f5f4f0; --panel: #ffffff; --line: #e1ded6; --ink: #201f1c; --dim: #76726a;
+  --q: #9a5b00; --q-bg: #fdf0d3; --block: #ad2620; --block-bg: #fbe5e3;
+  --res: #1a6947; --res-bg: #e0f2e8; --human: #2353a0; --human-bg: #e4ecfa;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161618; --panel: #202023; --line: #35353a; --ink: #e9e7e2; --dim: #98958e;
+    --q: #efb24f; --q-bg: #3a2d12; --block: #f28b83; --block-bg: #3e1c1a;
+    --res: #72cfa1; --res-bg: #163228; --human: #90b6f6; --human-bg: #1b2943;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; font: 14px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+body.open { padding-right: 470px; }
+a { color: inherit; }
+h2 { font-size: 19px; margin: 10px 0 6px; overflow-wrap: anywhere; }
+h3 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 18px 0 4px; }
+.dim { color: var(--dim); }
+.small { font-size: 12px; }
+.spacer { flex: 1; }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+button, select, input, textarea { font: inherit; color: inherit; }
+button { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+button:hover { border-color: var(--dim); }
+button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+select, textarea, input[type=text] { border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 5px 8px; }
+textarea, input[type=text] { width: 100%; display: block; }
+textarea { resize: vertical; }
+form { display: grid; gap: 6px; margin-top: 8px; }
+
+header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 9px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+#project { border: 0; background: none; padding: 0; font-size: 16px; font-weight: 650; }
+#project:hover { text-decoration: underline; }
+#summary.down { color: var(--block); }
+
+#layout { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+#side { width: 270px; position: sticky; top: var(--head, 47px); height: calc(100vh - var(--head, 47px)); overflow-y: auto;
+  padding: 12px 10px 24px; border-right: 1px solid var(--line); display: grid; gap: 4px; align-content: start; }
+#side h3 { margin: 0; }
+.sidehead { padding: 14px 9px 2px; }
+.nav { display: grid; gap: 3px; width: 100%; text-align: left; border: 1px solid transparent; background: none; border-radius: 8px; padding: 7px 9px; }
+.nav:hover { border-color: var(--line); }
+.nav.sel { background: var(--panel); border-color: var(--line); }
+.nav.archived { opacity: .55; }
+.nav .title { font-weight: 550; overflow-wrap: anywhere; }
+main { padding: 16px; min-width: 0; }
+main > h3:first-child { margin-top: 0; }
+
+.id { font: 600 12px ui-monospace, monospace; color: var(--dim); }
+.chip { font-size: 11px; line-height: 17px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); white-space: nowrap; }
+.chip.q { color: var(--q); background: var(--q-bg); border-color: transparent; }
+.chip.block { color: var(--block); background: var(--block-bg); border-color: transparent; }
+.chip.res { color: var(--res); background: var(--res-bg); border-color: transparent; }
+.chip.human { color: var(--human); background: var(--human-bg); border-color: transparent; }
+.cardlink { text-decoration: none; cursor: pointer; }
+.cardlink:hover { text-decoration: underline; }
+
+.asks { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 10px; margin-bottom: 22px; }
+.ask { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--q); border-radius: 8px; padding: 10px 12px; }
+.ask.blocker { border-left-color: var(--block); }
+.calm { margin: 0 0 18px; }
+
+.grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 10px; }
+.colhead { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); padding: 0 4px 2px; }
+.lane { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-top: 10px; padding: 9px 4px 6px; border-top: 1px solid var(--line); }
+.lane .title { font-weight: 600; }
+.lane.sel .title { text-decoration: underline; }
+.lane.archived { opacity: .55; }
+.lane button { font-size: 12px; padding: 1px 8px; }
+.cell { display: flex; flex-direction: column; gap: 8px; min-height: 44px; padding: 3px; border-radius: 9px; }
+.cell.over { outline: 2px dashed var(--dim); }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; cursor: pointer; display: grid; gap: 4px; }
+.tile:hover { border-color: var(--dim); }
+.tile.sel { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.tile.archived { opacity: .55; }
+.tile .title { font-weight: 550; overflow-wrap: anywhere; }
+.tile .last { font-size: 12.5px; color: var(--dim); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.tile .last b { font-weight: 600; }
+
+.pagehead, .pagefoot { max-width: 860px; }
+.pagehead { margin-bottom: 18px; }
+.pagehead h2 { font-size: 22px; }
+.pagefoot { margin-top: 26px; }
+
+#drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 470px; z-index: 3; overflow-y: auto;
+  background: var(--panel); border-left: 1px solid var(--line); padding: 12px 16px 28px; }
+.body, .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.meta { margin-top: 10px; }
+.post { padding: 9px 0; border-top: 1px solid var(--line); }
+.post.human { border-left: 3px solid var(--human); padding-left: 9px; }
+.post .text { margin-top: 3px; }
+.quote { font-size: 12.5px; border-left: 2px solid var(--line); padding-left: 7px; margin-top: 4px; }
+.files { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.files img { max-width: 100%; max-height: 240px; display: block; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.item { padding: 5px 0; }
+.from { margin-top: 10px; font-size: 12.5px; }
+.from + .post { border-top: 0; padding-top: 3px; }
+
+@media (max-width: 900px) {
+  body.open { padding-right: 0; }
+  #drawer { width: 100%; }
+  #layout { grid-template-columns: minmax(0, 1fr); }
+  #side { position: static; width: auto; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  .grid { column-gap: 6px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <button id="b-side" title="Show or hide the hypotheses sidebar">☰</button>
+  <button id="project" title="Open the project thread"></button>
+  <span id="summary" class="dim small"></span>
+  <span class="spacer"></span>
+  <label class="dim small"><input type="checkbox" id="archived"> show archived</label>
+  <button id="b-activity">Activity</button>
+  <button id="b-exp">+ Experiment</button>
+</header>
+<div id="layout">
+  <nav id="side"></nav>
+  <main></main>
+</div>
+<aside id="drawer" hidden></aside>
+
+<script>
+// The page only displays board.json and sends the human's edits back.
+// All text is inserted as text nodes, never as HTML.
+// Hypotheses (sidebar) group experiments; experiments are the lanes; tasks are the tiles.
+const STATUSES = ['planned', 'running', 'blocked', 'done'];   // of a task
+const TONE = { question: 'q', blocker: 'block', blocked: 'block', result: 'res' };
+const drafts = {};            // text being typed, kept across re-renders
+let B = null;                 // the board
+let tab = null;               // main area: null = all experiments, or a hypothesis id
+let view = null;              // drawer: {id} | {activity: true} | {create: kind}
+let editing = null;           // id of the card whose title and description are being edited
+let showArchived = false, sideOpen = localStorage.getItem('baq-side') !== '0';
+const $ = s => document.querySelector(s);
+
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k in e) e[k] = v;
+    else e.setAttribute(k, v);
+  }
+  e.append(...kids.flat(Infinity).filter(k => k != null && k !== false && k !== ''));
+  return e;
+}
+const ago = ts => { const s = Math.max(0, Date.now() / 1000 - ts);
+  return s < 60 ? 'now' : s < 3600 ? Math.floor(s / 60) + 'm' : s < 86400 ? Math.floor(s / 3600) + 'h' : Math.floor(s / 86400) + 'd'; };
+const when = ts => h('span', { class: 'dim small', title: new Date(ts * 1000).toLocaleString() }, ago(ts));
+const chip = (text, tone) => h('span', { class: 'chip ' + (tone || '') }, text);
+const spacer = () => h('span', { class: 'spacer' });
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const snip = (t, n) => { t = t.replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+const linkify = t => t.split(/(https?:\/\/[^\s<>"')]+)/g).map((s, i) => i % 2 ? h('a', { href: s, target: '_blank', rel: 'noopener' }, s) : s);
+const owner = c => c.agent ? '@' + c.agent : 'unclaimed';
+const hypOf = c => c.kind === 'hypothesis' ? c.id : c.kind === 'experiment' ? c.hypothesis : c.kind === 'task' ? (B.cards[c.experiment] || {}).hypothesis : null;
+const asksOf = cards => cards.flatMap(c => c.posts.map((p, i) => ({ c, p, i })).filter(x => x.p.open)).sort((a, b) => a.p.ts - b.p.ts);
+const cardLink = c => h('a', { class: 'cardlink', onclick: () => go(c) }, h('span', { class: 'id' }, c.id), ' ', c.title);
+
+// ---------------------------------------------------------------- data and navigation
+
+async function load(force) {
+  try {
+    const b = await (await fetch('/api/board')).json();
+    $('#summary').classList.remove('down');
+    if (force || !B || b.rev !== B.rev) { B = b; render(); }
+  } catch (e) {
+    $('#summary').classList.add('down');
+    $('#summary').textContent = 'disconnected: is `baq serve` running?';
+  }
+}
+async function api(op, args) {
+  const r = await fetch('/api/do', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, ...args }) });
+  const j = await r.json().catch(() => ({ error: r.statusText }));
+  if (!r.ok) { alert(j.error); return null; }
+  await load(true);
+  return j;
+}
+// Where you are is kept in the URL (#H1, #E3, #H1/E3, #activity) so it can be linked.
+function place() {
+  const parts = [tab, view && (view.id || (view.activity && 'activity'))].filter(Boolean);
+  history.replaceState(null, '', parts.length ? '#' + parts.join('/') : location.pathname);
+  editing = null; render();
+}
+function open(v) { view = v; place(); }                      // the drawer
+function show(t) { tab = t; place(); window.scrollTo(0, 0); } // the main area
+function go(c) { if (c.kind === 'hypothesis') show(c.id); else open({ id: c.id }); }
+function fromHash() {
+  tab = null; view = null;
+  for (const part of location.hash.slice(1).split('/').filter(Boolean)) {
+    if (part === 'activity') view = { activity: true };
+    else if (/^h\d+$/i.test(part)) tab = part.toUpperCase();
+    else view = { id: part.toUpperCase() };
+  }
+  editing = null; render();
+}
+
+// ---------------------------------------------------------------- shared pieces
+
+function field(tag, key, attrs) {
+  return h(tag, { 'data-key': key, value: drafts[key] || '',
+    oninput: e => { drafts[key] = e.target.value; },
+    onkeydown: e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.target.form.requestSubmit(); } },
+    ...attrs });
+}
+// A form over draft keys; clears them on success, keeps them if the request fails.
+function form(keys, send, ...kids) {
+  return h('form', { onsubmit: async e => {
+    e.preventDefault();
+    const vals = keys.map(k => (drafts[k] || '').trim());
+    if (!vals[0]) return;
+    const saved = keys.map(k => drafts[k]);
+    keys.forEach(k => delete drafts[k]);
+    if (!(await send(...vals))) { keys.forEach((k, i) => { drafts[k] = saved[i]; }); render(); }
+  } }, ...kids);
+}
+function select(options, value, onchange) {
+  return h('select', { onchange: e => onchange(e.target.value) },
+    options.map(o => { const [v, t] = Array.isArray(o) ? o : [o, o]; return h('option', { value: v, selected: v === value }, t); }));
+}
+function replyForm(c, i, where) {
+  const key = `${where}:re:${c.id}:${i}`;
+  return form([key], text => api('post', { id: c.id, text, re: i }),
+    field('textarea', key, { rows: 2, placeholder: 'Reply… (Ctrl+Enter sends)' }),
+    h('div', { class: 'row' }, h('button', { class: 'primary' }, 'Reply'),
+      h('button', { type: 'button', onclick: () => api('close', { id: c.id, idx: i }) }, 'Dismiss')));
+}
+function filesEl(p) {
+  return p.files && h('div', { class: 'files' }, p.files.map(f => {
+    const url = '/files/' + encodeURIComponent(f), name = f.replace(/^[0-9a-f]+-/, '');
+    return h('a', { href: url, target: '_blank', title: name },
+      /\.(png|jpe?g|gif|webp|svg)$/i.test(f) ? h('img', { src: url, alt: name }) : name);
+  }));
+}
+function postEl(c, p, i, where) {
+  const re = p.re != null && c.posts[p.re];
+  return h('div', { class: 'post ' + p.role },
+    h('div', { class: 'row' }, chip(p.kind, p.role === 'human' ? 'human' : TONE[p.kind]), h('b', {}, p.by), when(p.ts),
+      p.open && h('span', { class: 'small dim' }, 'waiting on you'),
+      spacer(),
+      p.role === 'human' && h('span', { class: 'small dim' }, p.seen_by.length ? 'read by ' + p.seen_by.join(', ') : 'not read yet')),
+    re && h('div', { class: 'quote dim' }, snip(re.text, 110)),
+    h('div', { class: 'text' }, linkify(p.text)),
+    filesEl(p),
+    p.open && replyForm(c, i, where));
+}
+const setFields = (c, fields) => api('update', { id: c.id, fields });
+function cardButtons(c) {
+  return [
+    editing !== c.id && h('button', { onclick: () => { editing = c.id; drafts['e:title'] = c.title; drafts['e:body'] = c.body; render(); } }, 'Edit'),
+    c.kind !== 'project' && h('button', { onclick: () => setFields(c, { archived: !c.archived }) }, c.archived ? 'Unarchive' : 'Archive')];
+}
+function titleBlock(c) {
+  if (editing !== c.id) return [h('h2', {}, c.title), c.body && h('div', { class: 'body' }, linkify(c.body))];
+  return form(['e:title', 'e:body'], async (title, body) => { const ok = await setFields(c, { title, body }); if (ok) { editing = null; render(); } return ok; },
+    field('input', 'e:title', { type: 'text', placeholder: 'Title' }),
+    field('textarea', 'e:body', { rows: 6, placeholder: 'Description' }),
+    h('div', { class: 'row' }, h('button', { class: 'primary' }, 'Save'), h('button', { type: 'button', onclick: () => { editing = null; render(); } }, 'Cancel')));
+}
+function metaRow(c) {
+  const hyps = Object.values(B.cards).filter(x => x.kind === 'hypothesis'), exp = c.kind === 'task' && B.cards[c.experiment];
+  return h('div', { class: 'row meta small' },
+    c.kind === 'task' && select(STATUSES, c.status, status => setFields(c, { status })),
+    c.kind === 'experiment' && select([['', 'no hypothesis'], ...hyps.map(x => [x.id, x.id + ' ' + snip(x.title, 36)])], c.hypothesis || '', v => setFields(c, { hypothesis: v || null })),
+    exp && h('span', {}, 'in ', cardLink(exp)),
+    c.kind === 'task' && h('span', { class: 'dim' }, owner(c)),
+    c.archived && chip('archived'),
+    h('span', { class: 'dim' }, 'added by ', c.by, ' '), when(c.created));
+}
+function threadEl(c) {
+  return [
+    h('h3', {}, 'Thread'),
+    !c.posts.length && h('div', { class: 'dim item' }, 'Nothing posted yet.'),
+    c.posts.map((p, i) => postEl(c, p, i, 'd')),
+    form(['m:' + c.id], text => api('post', { id: c.id, text }),
+      field('textarea', 'm:' + c.id, { rows: 2, placeholder: c.agent ? `Message for ${c.agent}… (Ctrl+Enter sends)` : 'Message for the agents… (Ctrl+Enter sends)' }),
+      h('div', {}, h('button', { class: 'primary' }, 'Send')))];
+}
+function needsEl(asks) {
+  return [h('h3', {}, `Needs you (${asks.length})`),
+    h('div', { class: 'asks' }, asks.map(({ c, p, i }) => h('div', { class: 'ask ' + p.kind },
+      h('div', { class: 'row' }, chip(p.kind === 'blocker' ? 'blocked' : 'question', TONE[p.kind]), h('b', {}, p.by), when(p.ts)),
+      h('div', { class: 'small' }, cardLink(c)),
+      h('div', { class: 'text' }, linkify(p.text)),
+      filesEl(p),
+      replyForm(c, i, 'n'))))];
+}
+
+// ---------------------------------------------------------------- board: experiments as lanes, tasks as tiles
+
+let dragging = null;          // id of the task tile being dragged
+// What a card is waiting on: results posted, open asks, messages the agent has not read.
+function flags(c) {
+  const results = c.posts.filter(p => p.kind === 'result').length, asks = c.posts.filter(p => p.open);
+  return [
+    results > 0 && chip(plural(results, 'result'), 'res'),
+    asks.length > 0 && chip('needs you', asks.some(p => p.kind === 'blocker') ? 'block' : 'q'),
+    c.posts.some(p => p.role === 'human' && !p.seen_by.length) && chip('your message unread', 'human')].filter(Boolean);
+}
+function tile(c) {
+  const talk = c.posts.filter(p => p.kind !== 'status'), last = talk[talk.length - 1], marks = flags(c);
+  return h('div', { class: 'tile' + (view && view.id === c.id ? ' sel' : '') + (c.archived ? ' archived' : ''), draggable: true,
+      ondragstart: e => { dragging = c.id; e.dataTransfer.setData('text/plain', c.id); }, ondragend: () => { dragging = null; },
+      onclick: () => open({ id: c.id }) },
+    h('div', { class: 'row' }, h('span', { class: 'id' }, c.id), h('span', { class: 'small dim' }, owner(c)), spacer(), when(c.updated)),
+    h('div', { class: 'title' }, c.title),
+    last && h('div', { class: 'last' }, h('b', {}, last.kind + ' '), snip(last.text, 160)),
+    marks.length > 0 && h('div', { class: 'row' }, marks));
+}
+// A tile can be dragged between the status columns of its own experiment.
+function cell(exp, status, tasks) {
+  const mine = () => dragging && B.cards[dragging] && B.cards[dragging].experiment === exp.id;
+  return h('div', { class: 'cell',
+    ondragover: e => { if (!mine()) return; e.preventDefault(); e.currentTarget.classList.add('over'); },
+    ondragleave: e => e.currentTarget.classList.remove('over'),
+    ondrop: e => {
+      e.preventDefault(); e.currentTarget.classList.remove('over');
+      const c = B.cards[dragging];
+      if (mine() && c.status !== status) setFields(c, { status });
+    } }, tasks.map(tile));
+}
+function lanes(exps, tasks, showHyp) {
+  return h('div', { class: 'grid' },
+    STATUSES.map(s => h('div', { class: 'colhead' }, s, ' ', tasks.filter(t => t.status === s).length || '')),
+    exps.map(e => {
+      const mine = tasks.filter(t => t.experiment === e.id), agents = [...new Set(mine.map(t => t.agent).filter(Boolean))];
+      const hy = showHyp && B.cards[e.hypothesis];
+      return [
+        h('div', { class: 'lane' + (view && view.id === e.id ? ' sel' : '') + (e.archived ? ' archived' : '') },
+          h('span', { class: 'id' }, e.id),
+          h('a', { class: 'title cardlink', onclick: () => open({ id: e.id }) }, e.title),
+          hy && h('span', { class: 'id', title: hy.title }, hy.id),
+          h('span', { class: 'small dim' }, [plural(mine.length, 'task'), ...agents.map(a => '@' + a)].join(' · ')),
+          flags(e), spacer(),
+          h('button', { title: 'Add a task to this experiment', onclick: () => { drafts['c:exp'] = e.id; open({ create: 'task' }); } }, '+ Task')),
+        STATUSES.map(s => cell(e, s, mine.filter(t => t.status === s)))];
+    }));
+}
+function boardPage(exps, tasks, asks) {
+  return [
+    asks.length ? needsEl(asks) : h('p', { class: 'dim calm' }, 'Nothing is waiting on you.'),
+    exps.length ? lanes(exps, tasks, true)
+      : h('p', { class: 'dim' }, 'No experiments yet. Agents add them with `baq exp` and `baq task`, or use + Experiment above.')];
+}
+
+// ---------------------------------------------------------------- hypothesis page
+
+function hypPage(c, exps, tasks, asks) {
+  return [
+    h('div', { class: 'pagehead' },
+      h('div', { class: 'row' }, h('a', { class: 'cardlink dim small', onclick: () => show(null) }, '← All experiments'), spacer(), cardButtons(c)),
+      h('div', { class: 'row', style: 'margin-top: 8px' }, h('span', { class: 'id' }, c.id), h('span', { class: 'dim small' }, 'hypothesis')),
+      titleBlock(c), metaRow(c)),
+    asks.length > 0 && needsEl(asks),
+    exps.length ? lanes(exps, tasks, false) : h('p', { class: 'dim' }, 'No experiments under this hypothesis yet. Use + Experiment above.'),
+    h('div', { class: 'pagefoot' }, threadEl(c))];
+}
+
+// ---------------------------------------------------------------- sidebar
+
+function sideEl(hyps, exps, asks, current) {
+  return [
+    h('button', { class: 'nav' + (current ? '' : ' sel'), onclick: () => show(null) },
+      h('span', { class: 'row' }, h('span', { class: 'title' }, 'All experiments'), spacer(), h('span', { class: 'small dim' }, exps.length))),
+    h('div', { class: 'row sidehead' }, h('h3', {}, 'Hypotheses'), spacer(),
+      h('button', { title: 'Add a hypothesis', onclick: () => open({ create: 'hypothesis' }) }, '+')),
+    !hyps.length && h('div', { class: 'dim small', style: 'padding: 4px 9px' }, 'None yet. Experiments do not need one.'),
+    hyps.map(hy => {
+      const mine = exps.filter(e => e.hypothesis === hy.id), waiting = asks.filter(a => hypOf(a.c) === hy.id);
+      return h('button', { class: 'nav' + (current === hy ? ' sel' : '') + (hy.archived ? ' archived' : ''), onclick: () => show(hy.id) },
+        h('span', { class: 'row' }, h('span', { class: 'id' }, hy.id), h('span', { class: 'small dim' }, plural(mine.length, 'experiment')), spacer(),
+          waiting.length > 0 && chip('needs you', waiting.some(a => a.p.kind === 'blocker') ? 'block' : 'q')),
+        h('span', { class: 'title' }, hy.title));
+    })];
+}
+
+// ---------------------------------------------------------------- drawer
+
+function drawerHead(...kids) {
+  return h('div', { class: 'row' }, ...kids, h('button', { title: 'Close (Esc)', onclick: () => open(null) }, '✕'));
+}
+function cardView(c) {
+  const tasks = Object.values(B.cards).filter(t => t.experiment === c.id);
+  return [
+    drawerHead(h('span', { class: 'id' }, c.id), h('span', { class: 'dim small' }, c.kind), spacer(), cardButtons(c)),
+    titleBlock(c), metaRow(c),
+    c.kind === 'experiment' && [h('h3', {}, `Tasks (${tasks.length})`),
+      tasks.map(t => h('div', { class: 'item row' }, chip(t.status, TONE[t.status]), cardLink(t), h('span', { class: 'small dim' }, owner(t))))],
+    threadEl(c)];
+}
+function createView(kind) {
+  const live = k => Object.values(B.cards).filter(x => x.kind === k && !x.archived).map(x => [x.id, x.id + ' ' + snip(x.title, 44)]);
+  const key = kind === 'task' ? 'c:exp' : 'c:hyp';
+  if (kind === 'task' && !drafts[key] && live('experiment').length) drafts[key] = live('experiment')[0][0];
+  return [
+    drawerHead(h('b', {}, 'New ' + kind), spacer()),
+    form(['c:title', 'c:body'], async (title, body) => {
+        const r = await api('card', { kind, title, body, parent: kind === 'hypothesis' ? null : drafts[key] || null });
+        if (r) { delete drafts[key]; view = null; go({ kind, id: r.id }); }
+        return r;
+      },
+      field('input', 'c:title', { type: 'text', placeholder: 'Title' }),
+      field('textarea', 'c:body', { rows: 6, placeholder: 'Details (optional)' }),
+      kind === 'experiment' && select([['', 'no hypothesis'], ...live('hypothesis')], drafts[key] || '', v => { drafts[key] = v; }),
+      kind === 'task' && select(live('experiment'), drafts[key] || '', v => { drafts[key] = v; }),
+      h('div', {}, h('button', { class: 'primary' }, 'Add ' + kind)),
+      kind === 'task' && h('div', { class: 'small dim' }, 'It starts as planned and unclaimed; an agent claims it by moving it to running.')),
+  ];
+}
+function activityView() {
+  const items = [];
+  for (const c of Object.values(B.cards)) {
+    if (c.kind !== 'project') items.push({ c, ts: c.created, i: -1 });
+    c.posts.forEach((p, i) => items.push({ c, p, i, ts: p.ts }));
+  }
+  items.sort((a, b) => b.ts - a.ts || b.i - a.i);
+  return [
+    drawerHead(h('b', {}, 'Activity'), spacer()),
+    !items.length && h('div', { class: 'dim item' }, 'Nothing has happened yet.'),
+    items.slice(0, 200).map(x => [h('div', { class: 'from' }, cardLink(x.c)),
+      x.p ? postEl(x.c, x.p, x.i, 'a')
+          : h('div', { class: 'post' }, h('div', { class: 'row' }, chip('new ' + x.c.kind), h('b', {}, x.c.by), when(x.ts)))]),
+  ];
+}
+
+// ---------------------------------------------------------------- render
+
+const fill = (el, content) => el.replaceChildren(...[content].flat(Infinity).filter(Boolean));
+function render() {
+  if (!B) return;
+  const active = document.activeElement, key = active && active.dataset ? active.dataset.key : null;
+  const caret = key ? [active.selectionStart, active.selectionEnd] : null;
+
+  const all = Object.values(B.cards), shown = all.filter(c => showArchived || !c.archived);
+  const hyps = shown.filter(c => c.kind === 'hypothesis'), live = new Set(hyps.map(c => c.id));
+  const current = tab && B.cards[tab] && B.cards[tab].kind === 'hypothesis' ? B.cards[tab] : null;
+  // Archiving a hypothesis or an experiment takes what is under it off the board too.
+  const exps = shown.filter(c => c.kind === 'experiment' && (!c.hypothesis || live.has(c.hypothesis)));
+  const tasksIn = es => { const ids = new Set(es.map(e => e.id)); return shown.filter(c => c.kind === 'task' && ids.has(c.experiment)); };
+  const tasks = tasksIn(exps), asks = asksOf([B.cards.P, ...hyps, ...exps, ...tasks]);
+  const count = s => tasks.filter(t => t.status === s).length;
+
+  document.title = (asks.length ? `(${asks.length}) ` : '') + B.cards.P.title + ' · baquiano';
+  document.documentElement.style.setProperty('--head', $('header').offsetHeight + 'px');
+  $('#project').textContent = B.cards.P.title;
+  $('#summary').textContent = `${count('running')} running · ${count('blocked')} blocked · ${count('done')} done · last activity ${ago(Math.max(...all.map(c => c.updated)))}`;
+
+  $('#side').hidden = !sideOpen;
+  fill($('#side'), sideEl(hyps, exps, asks, current));
+  if (current) {
+    const mine = shown.filter(c => c.kind === 'experiment' && c.hypothesis === current.id), theirs = tasksIn(mine);
+    fill($('main'), hypPage(current, mine, theirs, asksOf([current, ...mine, ...theirs])));
+  } else fill($('main'), boardPage(exps, tasks, asks));
+
+  const card = view && view.id && B.cards[view.id];
+  const content = card ? cardView(card) : view && view.create ? createView(view.create) : view && view.activity ? activityView() : null;
+  $('#drawer').hidden = !content;
+  document.body.classList.toggle('open', !!content);
+  fill($('#drawer'), content);
+
+  const again = key && document.querySelector(`[data-key="${CSS.escape(key)}"]`);
+  if (again) { again.focus(); try { again.setSelectionRange(...caret); } catch (e) {} }
+}
+
+$('#b-side').onclick = () => { sideOpen = !sideOpen; localStorage.setItem('baq-side', sideOpen ? '1' : '0'); render(); };
+$('#project').onclick = () => open({ id: 'P' });
+$('#b-activity').onclick = () => open({ activity: true });
+$('#b-exp').onclick = () => { drafts['c:hyp'] = tab || ''; open({ create: 'experiment' }); };
+$('#archived').onchange = e => { showArchived = e.target.checked; render(); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && view) open(null); });
+window.addEventListener('hashchange', fromHash);
+setInterval(load, 2000);
+setInterval(render, 60000);   // keeps relative times fresh
+fromHash();
+load();
+</script>
+</body>
+</html>
