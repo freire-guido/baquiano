@@ -64,6 +64,8 @@ main > h3:first-child { margin-top: 0; }
 .chip.block { color: var(--block); background: var(--block-bg); border-color: transparent; }
 .chip.res { color: var(--res); background: var(--res-bg); border-color: transparent; }
 .chip.human { color: var(--human); background: var(--human-bg); border-color: transparent; }
+.chip.new { color: var(--bg); background: var(--human); border-color: transparent; font-weight: 600; }
+#project.unread::after { content: ''; display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; background: var(--human); vertical-align: middle; }
 .cardlink { text-decoration: none; cursor: pointer; }
 .cardlink:hover { text-decoration: underline; }
 
@@ -98,6 +100,29 @@ main > h3:first-child { margin-top: 0; }
 #drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 470px; z-index: 3; overflow-y: auto;
   background: var(--panel); border-left: 1px solid var(--line); padding: 12px 16px 28px; }
 .body, .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p, .md ul, .md ol, .md pre, .md blockquote, .md .tablewrap { margin: 0 0 8px; }
+.md h4, .md h5, .md h6 { margin: 12px 0 4px; line-height: 1.3; }
+.md h4 { font-size: 16px; } .md h5 { font-size: 14.5px; } .md h6 { font-size: 13px; }
+.md ul, .md ol { padding-left: 22px; }
+.md li > ul, .md li > ol { margin: 2px 0 0; }
+.md code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.md pre { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; overflow-x: auto; white-space: pre; overflow-wrap: normal; }
+.md pre code { border: 0; padding: 0; background: none; }
+.md blockquote { padding-left: 10px; border-left: 3px solid var(--line); color: var(--dim); }
+.md hr { border: 0; border-top: 1px solid var(--line); margin: 10px 0; }
+.md .tablewrap { overflow-x: auto; }
+.md table { border-collapse: collapse; font-size: 13px; white-space: normal; overflow-wrap: break-word; }
+.md th, .md td { border: 1px solid var(--line); padding: 3px 8px; text-align: left; vertical-align: top; }
+.md th { background: var(--bg); font-weight: 600; }
+.math { font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", Georgia, serif; font-size: 1.05em; white-space: nowrap; font-variant-numeric: lining-nums; }
+.math.block { display: block; text-align: center; margin: 6px 0; overflow-x: auto; }
+.math .up, .math .up i { font-style: normal; }
+.math .frac { display: inline-flex; flex-direction: column; text-align: center; vertical-align: middle; font-size: .9em; }
+.math .frac > * { padding: 0 3px; }
+.math .frac > :first-child { border-bottom: 1px solid currentColor; }
+.math .root { border-top: 1px solid currentColor; }
 .meta { margin-top: 10px; }
 .post { padding: 9px 0; border-top: 1px solid var(--line); }
 .post.human { border-left: 3px solid var(--human); padding-left: 9px; }
@@ -125,6 +150,7 @@ main > h3:first-child { margin-top: 0; }
   <span id="summary" class="dim small"></span>
   <span class="spacer"></span>
   <label class="dim small"><input type="checkbox" id="archived"> show archived</label>
+  <button id="b-notify" title="Desktop notifications when an agent posts and this page is not in front"></button>
   <button id="b-guidance" title="Your standing instructions to agents in this project">Guidance</button>
   <button id="b-activity">Activity</button>
   <button id="b-exp">+ Experiment</button>
@@ -148,6 +174,8 @@ let view = null;              // drawer: {id} | {activity: true} | {guidance: tr
 let G = null;                 // the guidance file: {path, text}
 let editing = null;           // id of the card whose title and description are being edited
 let showArchived = false, sideOpen = localStorage.getItem('baq-side') !== '0';
+let seen = {}, seenKey = null; // per card, how many of its posts you have read (kept in this browser)
+let notify = localStorage.getItem('baq-notify') === '1';
 const $ = s => document.querySelector(s);
 
 function h(tag, attrs, ...kids) {
@@ -167,12 +195,158 @@ const when = ts => h('span', { class: 'dim small', title: new Date(ts * 1000).to
 const chip = (text, tone) => h('span', { class: 'chip ' + (tone || '') }, text);
 const spacer = () => h('span', { class: 'spacer' });
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const snip = (t, n) => { t = t.replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
-const linkify = t => t.split(/(https?:\/\/[^\s<>"')]+)/g).map((s, i) => i % 2 ? h('a', { href: s, target: '_blank', rel: 'noopener' }, s) : s);
+const snip = (t, n) => { t = t.replace(/^\s*#+\s+/gm, '').replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 const owner = c => c.agent ? '@' + c.agent : 'unclaimed';
 const hypOf = c => c.kind === 'hypothesis' ? c.id : c.kind === 'experiment' ? c.hypothesis : c.kind === 'task' ? (B.cards[c.experiment] || {}).hypothesis : null;
 const asksOf = cards => cards.flatMap(c => c.posts.map((p, i) => ({ c, p, i })).filter(x => x.p.open)).sort((a, b) => a.p.ts - b.p.ts);
 const cardLink = c => h('a', { class: 'cardlink', onclick: () => go(c) }, h('span', { class: 'id' }, c.id), ' ', c.title);
+
+// ---------------------------------------------------------------- markdown
+
+// A small renderer for card descriptions, posts and guidance. It builds elements
+// directly (never innerHTML), so text written by agents cannot inject markup.
+const INLINE = /(`+)(.+?)\1|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"')\]]+)|\*\*(.+?)\*\*|(?<![\w*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\w*])|(?<!\w)_(?!\s)([^_\n]+?)(?<!\s)_(?!\w)|~~(.+?)~~|\$\$([^]+?)\$\$|(?<![\w$])\$(?!\s)([^$\n]+?)(?<!\s)\$(?![\w$])|\\\(([^]+?)\\\)|\\\[([^]+?)\\\]/;
+const link = (url, text) => h('a', { href: url, target: '_blank', rel: 'noopener' }, text);
+function inline(t) {
+  const out = [], re = new RegExp(INLINE.source, 'g');
+  let last = 0, m;
+  while ((m = re.exec(t))) {
+    out.push(t.slice(last, m.index));
+    if (m[1]) out.push(h('code', {}, m[2]));
+    else if (m[4]) out.push(link(m[4], m[3]));
+    else if (m[5]) { const url = m[5].replace(/[.,;:!?]+$/, ''); re.lastIndex = m.index + url.length; out.push(link(url, url)); }
+    else if (m[6]) out.push(h('b', {}, inline(m[6])));
+    else if (m[7] || m[8]) out.push(h('i', {}, inline(m[7] || m[8])));
+    else if (m[9]) out.push(h('s', {}, inline(m[9])));
+    else out.push(h('span', { class: m[10] || m[13] ? 'math block' : 'math' }, tex((m[10] || m[11] || m[12] || m[13]).trim())));
+    last = re.lastIndex;
+  }
+  out.push(t.slice(last));
+  return out;
+}
+// Formulas: a very small subset of LaTeX ($x_i^2$, \frac, \sqrt, Greek letters, common
+// symbols), written out with Unicode, <sub>/<sup> and two CSS rules. Anything else shows as typed.
+const SYM = {}, ACCENT = { hat: '\u0302', bar: '\u0304', tilde: '\u0303', vec: '\u20d7', dot: '\u0307' };
+('alpha α beta β gamma γ delta δ epsilon ε varepsilon ε zeta ζ eta η theta θ kappa κ lambda λ mu μ nu ν xi ξ pi π rho ρ sigma σ tau τ phi φ varphi φ chi χ psi ψ omega ω ' +
+ 'Gamma Γ Delta Δ Theta Θ Lambda Λ Pi Π Sigma Σ Phi Φ Psi Ψ Omega Ω times × cdot · pm ± leq ≤ le ≤ geq ≥ ge ≥ neq ≠ ne ≠ approx ≈ sim ∼ equiv ≡ propto ∝ ll ≪ gg ≫ infty ∞ ' +
+ 'to → rightarrow → leftarrow ← Rightarrow ⇒ mapsto ↦ in ∈ notin ∉ subset ⊂ cup ∪ cap ∩ sum ∑ prod ∏ int ∫ partial ∂ nabla ∇ forall ∀ exists ∃ cdots ⋯ ldots … dots … ' +
+ 'ell ℓ mid | | ‖ langle ⟨ rangle ⟩ top ⊤ perp ⊥ odot ⊙ oplus ⊕ otimes ⊗ circ ∘ star ⋆ neg ¬ land ∧ lor ∨').split(' ').forEach((w, i, a) => { if (i % 2 === 0) SYM[w] = a[i + 1]; });
+function tex(s) {
+  let i = 0;
+  const arg = () => { if (s[i] !== '{') return atom(); i++; const g = seq(); i++; return g; };
+  function atom() {
+    const c = s[i++];
+    if (c !== '\\') return /[a-zA-Z]/.test(c || '') ? h('i', {}, c) : c;
+    const name = (/^[a-zA-Z]+|^[^]/.exec(s.slice(i)) || [''])[0];
+    i += name.length;
+    if (name === 'frac') return h('span', { class: 'frac' }, h('span', {}, arg()), h('span', {}, arg()));
+    if (name === 'sqrt') return ['√', h('span', { class: 'root' }, arg())];
+    if (name in ACCENT) return [arg(), ACCENT[name]];
+    if (/^(text|mathrm|operatorname|mathit|mathcal)$/.test(name)) return h('span', { class: 'up' }, arg());
+    if (/^(mathbf|mathbb|boldsymbol|bm)$/.test(name)) return h('b', { class: 'up' }, arg());
+    if (name === 'left' || name === 'right') return null;
+    if (/^(quad|qquad|[,;: !])$/.test(name)) return ' ';
+    if (name === '\\') return h('br');
+    return SYM[name] || (/^[a-zA-Z]/.test(name) ? h('span', { class: 'up' }, name) : name);
+  }
+  function seq() {
+    const out = [];
+    while (i < s.length && s[i] !== '}') {
+      const c = s[i], run = /^[a-zA-Z]+/.exec(s.slice(i));
+      if (c === '^' || c === '_') { i++; out.push(h(c === '^' ? 'sup' : 'sub', {}, arg())); }
+      else if (c === '{') out.push(arg());
+      else if (run) { i += run[0].length; out.push(h('i', {}, run[0])); }
+      else out.push(atom());
+    }
+    return out;
+  }
+  const out = [];
+  while (i < s.length) { out.push(seq()); i++; }
+  return out;
+}
+const MD = { fence: /^\s*(```|~~~)/, head: /^(#{1,6})\s+(.+?)\s*#*\s*$/, hr: /^\s*([-*_])(\s*\1){2,}\s*$/, li: /^(\s*)([-*+]|(\d+)[.)])\s+(.*)$/,
+  quote: /^\s*>\s?/, sep: /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/ };
+const cells = l => l.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));
+const isTable = (L, i) => L[i].includes('|') && i + 1 < L.length && MD.sep.test(L[i + 1]) && cells(L[i]).length === cells(L[i + 1]).length;
+function listEl(items) {
+  const first = items[0], el = h(first.ord ? 'ol' : 'ul', { start: first.ord && first.num !== 1 ? first.num : null });
+  for (let i = 0; i < items.length;) {
+    let j = i + 1;
+    while (j < items.length && items[j].ind > first.ind) j++;
+    el.append(h('li', {}, inline(items[i].text), j > i + 1 && listEl(items.slice(i + 1, j))));
+    i = j;
+  }
+  return el;
+}
+function md(src) {
+  const L = String(src || '').replace(/\r/g, '').split('\n'), out = [];
+  const starts = i => MD.fence.test(L[i]) || MD.head.test(L[i]) || MD.hr.test(L[i]) || MD.li.test(L[i]) || MD.quote.test(L[i]) || isTable(L, i);
+  for (let i = 0; i < L.length;) {
+    const l = L[i]; let m, j;
+    if (!l.trim()) i++;
+    else if ((m = MD.fence.exec(l))) {
+      for (j = i + 1; j < L.length && !L[j].trim().startsWith(m[1]); j++);
+      out.push(h('pre', {}, h('code', {}, L.slice(i + 1, j).join('\n')))); i = j + 1;
+    } else if (isTable(L, i)) {
+      const align = cells(L[i + 1]).map(c => c.endsWith(':') ? (c.startsWith(':') ? 'center' : 'right') : null);
+      const row = (tag, r) => h('tr', {}, cells(r).map((c, k) => h(tag, { style: align[k] && 'text-align: ' + align[k] }, inline(c))));
+      for (j = i + 2; j < L.length && L[j].trim() && L[j].includes('|'); j++);
+      out.push(h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, row('th', l)), h('tbody', {}, L.slice(i + 2, j).map(r => row('td', r))))));
+      i = j;
+    } else if ((m = MD.head.exec(l))) { out.push(h('h' + Math.min(6, m[1].length + 3), {}, inline(m[2]))); i++; }
+    else if (MD.hr.test(l)) { out.push(h('hr')); i++; }
+    else if (MD.quote.test(l)) {
+      for (j = i; j < L.length && MD.quote.test(L[j]); j++);
+      out.push(h('blockquote', {}, md(L.slice(i, j).map(x => x.replace(MD.quote, '')).join('\n')))); i = j;
+    } else if (MD.li.test(l)) {
+      const items = [];
+      for (; i < L.length && L[i].trim(); i++) {
+        if ((m = MD.li.exec(L[i]))) items.push({ ind: m[1].length, ord: !!m[3], num: +m[3], text: m[4].replace(/^\[ \]\s/, '☐ ').replace(/^\[x\]\s/i, '☑ ') });
+        else if (/^\s/.test(L[i])) items[items.length - 1].text += '\n' + L[i].trim();
+        else break;
+      }
+      out.push(listEl(items));
+    } else {
+      for (j = i + 1; j < L.length && L[j].trim() && !starts(j); j++);
+      out.push(h('p', {}, inline(L.slice(i, j).join('\n')))); i = j;
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- unread markers and notifications
+
+// Questions and blockers are not counted here: they stay in "Needs you" until answered.
+const isNews = p => p.role === 'agent' && !['status', 'question', 'blocker'].includes(p.kind);
+const unread = c => c.posts.filter((p, i) => i >= (seen[c.id] || 0) && isNews(p)).length;
+const newChip = n => n > 0 && chip(n + ' new', 'new');
+function markRead(cards) {
+  let changed = false;
+  for (const c of cards) if (c && (seen[c.id] || 0) !== c.posts.length) { seen[c.id] = c.posts.length; changed = true; }
+  if (changed) localStorage.setItem(seenKey, JSON.stringify(seen));
+}
+function loadSeen(b) {
+  seenKey = 'baq-seen:' + b.cards.P.created;
+  const stored = localStorage.getItem(seenKey);
+  seen = stored ? JSON.parse(stored) : {};
+  if (!stored) markRead(Object.values(b.cards));   // first visit: start with nothing marked new
+}
+const canNotify = () => notify && 'Notification' in window && Notification.permission === 'granted';
+function announce(old, b) {
+  if (!canNotify() || document.hasFocus()) return;
+  const news = [];
+  for (const c of Object.values(b.cards)) {
+    const from = old.cards[c.id] ? old.cards[c.id].posts.length : 0;
+    c.posts.forEach((p, i) => { if (i >= from && p.role === 'agent' && p.kind !== 'status') news.push({ c, p, i }); });
+  }
+  const say = (title, body, c, tag) => {
+    const n = new Notification(title, { body, tag });
+    n.onclick = () => { window.focus(); if (c) go(c); n.close(); };
+  };
+  if (news.length > 3) return say(`${news.length} new posts from agents`, b.cards.P.title, null, 'baq-many');
+  for (const { c, p, i } of news)
+    say(`${p.by}: ${p.kind === 'blocker' ? 'blocked' : p.kind} on ${c.id} ${snip(c.title, 50)}`, snip(p.text, 200), c, `baq-${c.id}-${i}`);
+}
 
 // ---------------------------------------------------------------- data and navigation
 
@@ -180,7 +354,12 @@ async function load(force) {
   try {
     const b = await (await fetch('/api/board')).json();
     $('#summary').classList.remove('down');
-    if (force || !B || b.rev !== B.rev) { B = b; render(); }
+    if (force || !B || b.rev !== B.rev) {
+      const old = B;
+      B = b;
+      if (seenKey !== 'baq-seen:' + b.cards.P.created) loadSeen(b); else if (old) announce(old, b);
+      render();
+    }
   } catch (e) {
     $('#summary').classList.add('down');
     $('#summary').textContent = 'disconnected: is `baq serve` running?';
@@ -262,7 +441,7 @@ function postEl(c, p, i, where) {
       spacer(),
       p.role === 'human' && h('span', { class: 'small dim' }, p.seen_by.length ? 'read by ' + p.seen_by.join(', ') : 'not read yet')),
     re && h('div', { class: 'quote dim' }, snip(re.text, 110)),
-    h('div', { class: 'text' }, linkify(p.text)),
+    h('div', { class: 'text md' }, md(p.text)),
     filesEl(p),
     p.open && replyForm(c, i, where));
 }
@@ -273,7 +452,7 @@ function cardButtons(c) {
     c.kind !== 'project' && h('button', { onclick: () => setFields(c, { archived: !c.archived }) }, c.archived ? 'Unarchive' : 'Archive')];
 }
 function titleBlock(c) {
-  if (editing !== c.id) return [h('h2', {}, c.title), c.body && h('div', { class: 'body' }, linkify(c.body))];
+  if (editing !== c.id) return [h('h2', {}, c.title), c.body && h('div', { class: 'body md' }, md(c.body))];
   return form(['e:title', 'e:body'], async (title, body) => { const ok = await setFields(c, { title, body }); if (ok) { editing = null; render(); } return ok; },
     field('input', 'e:title', { type: 'text', placeholder: 'Title' }),
     field('textarea', 'e:body', { rows: 6, placeholder: 'Description' }),
@@ -303,7 +482,7 @@ function needsEl(asks) {
     h('div', { class: 'asks' }, asks.map(({ c, p, i }) => h('div', { class: 'ask ' + p.kind },
       h('div', { class: 'row' }, chip(p.kind === 'blocker' ? 'blocked' : 'question', TONE[p.kind]), h('b', {}, p.by), when(p.ts)),
       h('div', { class: 'small' }, cardLink(c)),
-      h('div', { class: 'text' }, linkify(p.text)),
+      h('div', { class: 'text md' }, md(p.text)),
       filesEl(p),
       replyForm(c, i, 'n'))))];
 }
@@ -317,7 +496,8 @@ function flags(c) {
   return [
     results > 0 && chip(plural(results, 'result'), 'res'),
     asks.length > 0 && chip('needs you', asks.some(p => p.kind === 'blocker') ? 'block' : 'q'),
-    c.posts.some(p => p.role === 'human' && !p.seen_by.length) && chip('your message unread', 'human')].filter(Boolean);
+    c.posts.some(p => p.role === 'human' && !p.seen_by.length) && chip('your message unread', 'human'),
+    newChip(unread(c))].filter(Boolean);
 }
 function tile(c) {
   const talk = c.posts.filter(p => p.kind !== 'status'), last = talk[talk.length - 1], marks = flags(c);
@@ -381,6 +561,7 @@ function hypPage(c, exps, tasks, asks) {
 // ---------------------------------------------------------------- sidebar
 
 function sideEl(hyps, exps, asks, current) {
+  const under = hy => Object.values(B.cards).filter(c => !c.archived && hypOf(c) === hy.id);
   return [
     h('button', { class: 'nav' + (current ? '' : ' sel'), onclick: () => show(null) },
       h('span', { class: 'row' }, h('span', { class: 'title' }, 'All experiments'), spacer(), h('span', { class: 'small dim' }, exps.length))),
@@ -391,7 +572,8 @@ function sideEl(hyps, exps, asks, current) {
       const mine = exps.filter(e => e.hypothesis === hy.id), waiting = asks.filter(a => hypOf(a.c) === hy.id);
       return h('button', { class: 'nav' + (current === hy ? ' sel' : '') + (hy.archived ? ' archived' : ''), onclick: () => show(hy.id) },
         h('span', { class: 'row' }, h('span', { class: 'id' }, hy.id), h('span', { class: 'small dim' }, plural(mine.length, 'experiment')), spacer(),
-          waiting.length > 0 && chip('needs you', waiting.some(a => a.p.kind === 'blocker') ? 'block' : 'q')),
+          waiting.length > 0 && chip('needs you', waiting.some(a => a.p.kind === 'blocker') ? 'block' : 'q'),
+          newChip(under(hy).reduce((n, c) => n + unread(c), 0))),
         h('span', { class: 'title' }, hy.title));
     })];
 }
@@ -437,7 +619,8 @@ function activityView() {
   }
   items.sort((a, b) => b.ts - a.ts || b.i - a.i);
   return [
-    drawerHead(h('b', {}, 'Activity'), spacer()),
+    drawerHead(h('b', {}, 'Activity'), spacer(),
+      h('button', { title: 'Clear every "new" marker', onclick: () => { markRead(Object.values(B.cards)); render(); } }, 'Mark all read')),
     !items.length && h('div', { class: 'dim item' }, 'Nothing has happened yet.'),
     items.slice(0, 200).map(x => [h('div', { class: 'from' }, cardLink(x.c)),
       x.p ? postEl(x.c, x.p, x.i, 'a')
@@ -449,7 +632,7 @@ function guidanceView() {
     drawerHead(h('b', {}, 'Guidance'), spacer()),
     G && G.stale && h('div', { class: 'dim item' }, 'Restart `baq serve` to see the guidance here.'),
     (!G || !G.stale) && h('div', { class: 'dim small item' }, 'Your standing instructions to agents in this project. Agents see them at the top of `baq show`. To change them, edit ', h('code', {}, G ? G.path : '…'), '.'),
-    G && !G.stale && (G.text ? h('div', { class: 'body' }, linkify(G.text)) : h('div', { class: 'dim item' }, 'The file is empty or does not exist yet.')),
+    G && !G.stale && (G.text ? h('div', { class: 'body md' }, md(G.text)) : h('div', { class: 'dim item' }, 'The file is empty or does not exist yet.')),
   ];
 }
 
@@ -469,10 +652,14 @@ function render() {
   const tasksIn = es => { const ids = new Set(es.map(e => e.id)); return shown.filter(c => c.kind === 'task' && ids.has(c.experiment)); };
   const tasks = tasksIn(exps), asks = asksOf([B.cards.P, ...hyps, ...exps, ...tasks]);
   const count = s => tasks.filter(t => t.status === s).length;
+  // A thread you have open in front of you counts as read.
+  if (document.hasFocus()) markRead([view && view.id && B.cards[view.id], current]);
 
   document.title = (asks.length ? `(${asks.length}) ` : '') + B.cards.P.title + ' · baquiano';
   document.documentElement.style.setProperty('--head', $('header').offsetHeight + 'px');
   $('#project').textContent = B.cards.P.title;
+  $('#project').classList.toggle('unread', unread(B.cards.P) > 0);
+  $('#b-notify').textContent = canNotify() ? 'Notify: on' : 'Notify: off';
   $('#summary').textContent = `${count('running')} running · ${count('blocked')} blocked · ${count('done')} done · last activity ${ago(Math.max(...all.map(c => c.updated)))}`;
 
   $('#side').hidden = !sideOpen;
@@ -495,11 +682,23 @@ function render() {
 $('#b-side').onclick = () => { sideOpen = !sideOpen; localStorage.setItem('baq-side', sideOpen ? '1' : '0'); render(); };
 $('#project').onclick = () => open({ id: 'P' });
 $('#b-activity').onclick = () => open({ activity: true });
+$('#b-notify').onclick = async () => {
+  if (canNotify()) notify = false;
+  else {
+    if (!('Notification' in window)) return alert('This browser does not offer desktop notifications for this page.');
+    const perm = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
+    if (perm !== 'granted') return alert('Notifications are blocked for this page. Allow them in the browser\'s site settings, then press this again.');
+    notify = true;
+  }
+  localStorage.setItem('baq-notify', notify ? '1' : '0');
+  render();
+};
 $('#b-guidance').onclick = () => { open({ guidance: true }); loadGuidance(); };
 $('#b-exp').onclick = () => { drafts['c:hyp'] = tab || ''; open({ create: 'experiment' }); };
 $('#archived').onchange = e => { showArchived = e.target.checked; render(); };
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && view) open(null); });
 window.addEventListener('hashchange', fromHash);
+window.addEventListener('focus', render);
 setInterval(load, 2000);
 setInterval(render, 60000);   // keeps relative times fresh
 fromHash();

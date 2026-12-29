@@ -50,7 +50,7 @@ Leave out the ID to post on the project thread. Use `-` as the text to read it f
 
 ## Writing posts
 
-The human skims many cards. The first sentence of your latest post is what shows on the card.
+The human skims many cards. The first sentence of your latest post is what shows on the card. The page renders Markdown in posts and descriptions (tables, lists, code blocks, links) and simple LaTeX formulas in `$...$`, so use a table for numbers; start with a plain sentence, not a heading.
 
 - **Results**: lead with what came out and its numbers, then what produced it (script, config, commit, sample size). Attach the plot.
 - **Notes**: only for things worth knowing, such as a change of approach, a surprise, or a long run starting. Not a step-by-step log.
