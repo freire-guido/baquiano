@@ -15,7 +15,7 @@ Three core files with no dependencies:
 ## Setup
 
 ```sh
-./install.sh            # links baq into ~/.local/bin and the skill into ~/.claude/skills
+./install.sh            # links baq into ~/.local/bin and the skill into ~/.claude/skills (and ~/.codex/skills)
 cd ~/my-research-project
 baq init                # creates .baquiano/ here
 baq serve               # http://localhost:8787
