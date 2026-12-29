@@ -340,6 +340,7 @@ function announce(old, b) {
   for (const c of Object.values(b.cards)) {
     const from = old.cards[c.id] ? old.cards[c.id].posts.length : 0;
     c.posts.forEach((p, i) => { if (i >= from && p.role === 'agent' && p.kind !== 'status') news.push({ c, p, i }); });
+    if (c.summary && old.cards[c.id] && c.summary.ts !== sumTs(old.cards[c.id])) news.push({ c, p: { by: 'summary', kind: 'updated', text: c.summary.text }, i: 's' });
   }
   const say = (title, body, c, tag) => {
     const n = new Notification(title, { body, tag });
@@ -492,7 +493,12 @@ function needsEl(asks) {
 
 // ---------------------------------------------------------------- board: experiments as lanes, tasks as tiles
 
-const drafting = {};          // experiment id -> its post count when a mentor update was requested
+const updating = {};          // experiment id -> the time of its summary when an update was requested
+const sumTs = e => e.summary ? e.summary.ts : 0;
+const summaryButton = e => h('button', { title: 'Have a fresh Claude rewrite this experiment\'s summary from what is on the board',
+  disabled: updating[e.id] === sumTs(e),
+  onclick: async () => { updating[e.id] = sumTs(e); if (!await api('summary', { id: e.id })) delete updating[e.id]; render(); } },
+  updating[e.id] === sumTs(e) ? 'Updating…' : 'Update summary');
 let dragging = null;          // id of the task tile being dragged
 // What a card is waiting on: results posted, open asks, messages the agent has not read.
 function flags(c) {
@@ -538,10 +544,7 @@ function lanes(exps, tasks, showHyp) {
           hy && h('span', { class: 'id', title: hy.title }, hy.id),
           h('span', { class: 'small dim' }, [plural(mine.length, 'task'), ...agents.map(a => '@' + a)].join(' · ')),
           flags(e), spacer(),
-          h('button', { title: 'Have a fresh Claude draft a Slack update on this experiment for your mentor; it is posted on this experiment\'s thread',
-              disabled: drafting[e.id] === e.posts.length,
-              onclick: async () => { drafting[e.id] = e.posts.length; if (!await api('draft', { id: e.id })) delete drafting[e.id]; render(); } },
-            drafting[e.id] === e.posts.length ? 'Drafting…' : 'Mentor update'),
+          summaryButton(e),
           h('button', { title: 'Add a task to this experiment', onclick: () => { drafts['c:exp'] = e.id; open({ create: 'task' }); } }, '+ Task')),
         STATUSES.map(s => cell(e, s, mine.filter(t => t.status === s)))];
     }));
@@ -596,7 +599,12 @@ function cardView(c) {
   return [
     drawerHead(h('span', { class: 'id' }, c.id), h('span', { class: 'dim small' }, c.kind), spacer(), cardButtons(c)),
     titleBlock(c), metaRow(c),
-    c.kind === 'experiment' && [h('h3', {}, `Tasks (${tasks.length})`),
+    c.kind === 'experiment' && [
+      h('div', { class: 'row' }, h('h3', {}, 'Summary'), c.summary && when(c.summary.ts), spacer(),
+        c.summary && h('a', { class: 'cardlink dim small', title: 'Copy the text as written, for pasting elsewhere', onclick: () => navigator.clipboard.writeText(c.summary.text) }, 'copy'),
+        summaryButton(c)),
+      c.summary ? [h('div', { class: 'text md' }, md(c.summary.text)), filesEl(c.summary)] : h('div', { class: 'dim item' }, 'No summary yet.'),
+      h('h3', {}, `Tasks (${tasks.length})`),
       tasks.map(t => h('div', { class: 'item row' }, chip(t.status, TONE[t.status]), cardLink(t), h('span', { class: 'small dim' }, owner(t))))],
     threadEl(c)];
 }

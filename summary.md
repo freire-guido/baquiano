@@ -1,4 +1,4 @@
-Draft a Slack message that updates my mentor on experiment {id}. Do not send anything anywhere: post the draft on the board, then stop.
+Write the summary of experiment {id}: a short message I can paste into Slack for my mentor. Do not send anything anywhere: save it on the board, then stop.
 
 ## The reader
 
@@ -8,11 +8,11 @@ Draft a Slack message that updates my mentor on experiment {id}. Do not send any
 
 ## How to work
 
-1. Run `baq show {id}`, then `baq show` on its hypothesis and on each of its tasks. Posts list their attached files under `.baquiano/files/`; look at the figures before choosing any.
+1. Run `baq show {id}` (it prints the current summary, if there is one; yours replaces it), then `baq show` on its hypothesis and on each of its tasks. Posts list their attached files under `.baquiano/files/`; look at the figures before choosing any.
 2. Use only what is on the board. Do not run experiments, edit files or invent numbers. If something the message needs is missing, say so in a final line starting "Missing:".
-3. Post the draft once, with the text on stdin and the one to three figures that carry the result, in the order the text mentions them:
+3. Save the summary once, with the text on stdin and the one to three figures that carry the result, in the order the text mentions them:
 
-   baq note {id} - --as mentor-update -f .baquiano/files/<figure> <<'EOF'
+   baq summary {id} - --as summary -f .baquiano/files/<figure> <<'EOF'
    ...
    EOF
 

@@ -27,7 +27,7 @@ For agents on a remote machine, run `baq serve` there and forward the port: `ssh
 
 General guidance for agents (for example which resources they may use without asking) live in `.baquiano/guidance.md`. `baq init` copies it from the template `guidance.md` in this repo, and `baq serve` does the same. This is repository-level.
 
-The **Mentor update** button on an experiment has a fresh headless Claude (read-only, plus `baq`) draft a Slack update from what is on the board and post it on that experiment's thread. Its brief is `.baquiano/mentor-update.md`, seeded from `mentor-update.md` here.
+Each experiment has one summary, shown on its card. **Update summary** has a fresh headless Claude (read-only, plus `baq`) rewrite it from what is on the board, as a short message with the main figures that you can paste into Slack. Its brief is `.baquiano/summary.md`, seeded from `summary.md` here.
 
 ## What agents do
 

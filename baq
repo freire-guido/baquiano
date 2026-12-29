@@ -28,8 +28,8 @@ STATUSES = ["planned", "running", "blocked", "done"]  # of a task
 MAX_ATTACH = 25 * 1024 * 1024
 # Files the human edits per project in .baquiano/; a new project starts from the
 # copies next to this script. guidance.md: standing instructions for agents.
-# mentor-update.md: the brief for the "Mentor update" button.
-TEMPLATES = ["guidance.md", "mentor-update.md"]
+# summary.md: the brief for the "Update summary" button.
+TEMPLATES = ["guidance.md", "summary.md"]
 
 
 class Err(Exception):
@@ -267,6 +267,11 @@ def show_card(b, cid):
         out[0] += f" (under {c['hypothesis']})"
     if c["body"]:
         out.append(c["body"])
+    if c.get("summary"):
+        sm = c["summary"]
+        out.append(f"\nSummary (updated {ago(sm['ts'])}):\n{sm['text']}")
+        if sm["files"]:
+            out.append("files: " + ", ".join(".baquiano/files/" + f for f in sm["files"]))
     out += [f"  {e['id']} {e['title']}" for e in b["cards"].values() if e.get("hypothesis") == c["id"]]
     out += ["  " + task_line(t) for t in b["cards"].values() if t.get("experiment") == c["id"]]
     for i, p in enumerate(c["posts"]):
@@ -332,12 +337,12 @@ def wait_reply(d, cid, idx, secs, me):
 
 # ---------------------------------------------------------------- dashboard server
 
-def draft_update(d, cid):
-    """The "Mentor update" button: a fresh headless Claude, allowed only to read files
-    and run baq, follows .baquiano/mentor-update.md and posts its draft on the card."""
-    prompt = (d / "mentor-update.md").read_text().replace("{id}", cid)
+def update_summary(d, cid):
+    """The "Update summary" button: a fresh headless Claude, allowed only to read files
+    and run baq, follows .baquiano/summary.md and saves the experiment's summary."""
+    prompt = (d / "summary.md").read_text().replace("{id}", cid)
     cmd = ["claude", "-p", prompt, "--allowedTools", "Bash(baq *)", "Read", "Glob", "Grep"]
-    with open(d / "mentor-update.log", "ab") as log:
+    with open(d / "summary.log", "ab") as log:
         try:
             ok = subprocess.run(cmd, cwd=d.parent, env={**os.environ, "BAQ_DIR": str(d)}, timeout=900,
                                 stdin=subprocess.DEVNULL, stdout=log, stderr=log).returncode == 0
@@ -345,8 +350,19 @@ def draft_update(d, cid):
             ok = False
     if not ok:
         with board(d, write=True) as b:
-            add_post(b, cid, "note", f"The mentor update could not be drafted; see {d / 'mentor-update.log'}.",
-                     "mentor-update", "agent")
+            add_post(b, cid, "note", f"The summary could not be updated; see {d / 'summary.log'}.", "summary", "agent")
+
+
+def set_summary(d, cid, text, paths, by):
+    """Each experiment has one summary; a new one replaces the last."""
+    with board(d) as b:
+        if get(b, cid)["kind"] != "experiment":
+            raise Err(f"{cid} is not an experiment")
+    files = attach(d, paths)
+    with board(d, write=True) as b:
+        c = get(b, cid)
+        c["summary"] = {"text": text.strip(), "files": files, "by": by, "ts": now()}
+        c["updated"] = now()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -415,15 +431,15 @@ class Handler(BaseHTTPRequestHandler):
                     add_post(b, a["id"], kind, a["text"], me, "human", re_idx=a.get("re"))
                 elif op == "close":
                     get(b, a["id"])["posts"][a["idx"]]["open"] = False
-                elif op == "draft":
+                elif op == "summary":
                     if get(b, a["id"])["kind"] != "experiment":
-                        raise Err("mentor updates are drafted per experiment")
+                        raise Err("only experiments have a summary")
                 else:
                     raise Err("unknown op")
         except (Err, KeyError, IndexError, TypeError, ValueError, AttributeError) as e:
             return self.reply(400, {"error": str(e) or type(e).__name__})
-        if op == "draft":
-            threading.Thread(target=draft_update, args=(self.server.dir, a["id"]), daemon=True).start()
+        if op == "summary":
+            threading.Thread(target=update_summary, args=(self.server.dir, a["id"]), daemon=True).start()
         self.reply(200, out)
 
 
@@ -478,6 +494,10 @@ def parse():
     c.add_argument("title")
     c.add_argument("-m", "--body", default="")
     c.add_argument("-s", "--status", choices=STATUSES, default="planned")
+    c = cmd("summary", "replace an experiment's summary")
+    c.add_argument("id")
+    c.add_argument("text", help="the summary; '-' reads it from stdin")
+    c.add_argument("-f", "--file", action="append", default=[], help="attach a figure (repeatable)")
     c = cmd("status", "set a task's status")
     c.add_argument("id")
     c.add_argument("status")
@@ -540,6 +560,9 @@ def run(a):
         with board(d, write=True) as b:
             card = update(b, a.id, {"status": a.status}, a.me, "agent")
             print(f"{card['id']} is {card['status']}")
+    elif a.cmd == "summary":
+        set_summary(d, a.id, sys.stdin.read() if a.text == "-" else a.text, a.file, a.me)
+        print(f"summary of {a.id} updated")
     else:  # note, result, ask, block
         if a.id is None and re.fullmatch(r"[HETPhetp]\d*", a.text):
             raise Err(f'missing text: baq {a.cmd} {a.text} "..."')
