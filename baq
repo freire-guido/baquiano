@@ -270,12 +270,23 @@ def show_card(b, cid):
     return "\n".join(out)
 
 
+def audience(b, c):
+    """Agents a human post on this card is for: those with tasks on or under it.
+    Empty means everyone (the project thread, or a card nobody works under yet)."""
+    if c["kind"] == "task" and not c["agent"]:  # unclaimed: whoever works on its experiment
+        c = b["cards"][c["experiment"]]
+    under = [t for t in b["cards"].values() if t["kind"] == "task" and c["id"] in
+             (t["id"], t["experiment"], b["cards"][t["experiment"]].get("hypothesis"))]
+    return {t["agent"] for t in under if t["agent"]}
+
+
 def inbox(d, me, peek=False):
-    """Unread posts from the human on this agent's cards and on shared cards."""
+    """Unread posts from the human that are meant for this agent (see audience)."""
     with board(d, write=not peek) as b:
         found = []
         for c in b["cards"].values():
-            if c.get("agent") not in (None, me):
+            who = audience(b, c)
+            if who and me not in who:
                 continue
             for p in c["posts"]:
                 if p["role"] == "human" and me not in p["seen_by"]:
@@ -424,6 +435,8 @@ def parse():
     c.add_argument("id", nargs="?")
     c = cmd("inbox", "print unread messages from the human and mark them read")
     c.add_argument("--peek", action="store_true", help="do not mark them read")
+    c.add_argument("--wait", action="store_true",
+                   help="block until the human writes to you; run it in the background before you stop, so their message wakes you")
     c = cmd("hyp", "add a hypothesis")
     c.add_argument("title")
     c.add_argument("-m", "--body", default="")
@@ -479,6 +492,11 @@ def run(a):
                 g = guidance(d)
                 print((f"Guidance from the human ({d / 'guidance.md'}):\n{g}\n\n" if g else "") + show_board(b))
     elif a.cmd == "inbox":
+        parent = os.getppid()
+        while a.wait and inbox(d, a.me, peek=True) == "inbox empty":
+            if os.getppid() != parent:  # the session that started the wait is gone
+                return
+            time.sleep(2)
         print(inbox(d, a.me, a.peek))
     elif a.cmd in ("hyp", "exp", "task"):
         with board(d, write=True) as b:

@@ -27,7 +27,8 @@ Pass `--as <name>` on every call, with a short stable name for your role (`probe
 2. Put each step on the board when you start it, not after:
    `baq task E2 "Cache 9B activations, layers 10-14" -s running --as <name>`
 3. A `planned` task marked `unclaimed` is a request from the human. Take it with `baq status T7 running --as <name>`.
-4. Run `baq inbox --as <name>` again between steps. Replies, new instructions and status changes made by the human arrive there.
+4. Run `baq inbox --as <name>` again between steps. Replies, new instructions and status changes made by the human arrive there. You get what is written on your tasks and on the experiments and hypotheses they sit under, plus the project thread.
+5. Before you end your turn, whether you are finished or waiting on the human, start `baq inbox --wait --as <name>` as a background command (in Claude Code: Bash with `run_in_background`). It exits when the human writes to you on the board, and that wakes you with their message. Act on it, then start the wait again before you next stop. Never run it in the foreground. If your tool has no background commands that wake you when they exit, skip this step.
 
 If `baq` reports no board, tell the user; `baq init` in the project root creates one.
 
@@ -35,7 +36,7 @@ If `baq` reports no board, tell the user; `baq init` in the project root creates
 
 ```
 baq show [ID]                          the board, or one card with its thread
-baq inbox                              unread messages from the human
+baq inbox [--wait]                     unread messages from the human (--wait: block until there is one)
 baq task E2 "title" [-m "details"] [-s running]    add a task you own (prints its id)
 baq status T7 running|blocked|done|planned
 baq note   [ID] "text"                 progress worth knowing about

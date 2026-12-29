@@ -196,6 +196,8 @@ const chip = (text, tone) => h('span', { class: 'chip ' + (tone || '') }, text);
 const spacer = () => h('span', { class: 'spacer' });
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const snip = (t, n) => { t = t.replace(/^\s*#+\s+/gm, '').replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+// Who a message on this card reaches: the agents with tasks on or under it, or everyone if there are none.
+const audience = c => c.kind === 'task' && !c.agent ? audience(B.cards[c.experiment]) : [...new Set(Object.values(B.cards).filter(t => t.kind === 'task' && [t.id, t.experiment, hypOf(t)].includes(c.id)).map(t => t.agent).filter(Boolean))];
 const owner = c => c.agent ? '@' + c.agent : 'unclaimed';
 const hypOf = c => c.kind === 'hypothesis' ? c.id : c.kind === 'experiment' ? c.hypothesis : c.kind === 'task' ? (B.cards[c.experiment] || {}).hypothesis : null;
 const asksOf = cards => cards.flatMap(c => c.posts.map((p, i) => ({ c, p, i })).filter(x => x.p.open)).sort((a, b) => a.p.ts - b.p.ts);
@@ -474,7 +476,7 @@ function threadEl(c) {
     !c.posts.length && h('div', { class: 'dim item' }, 'Nothing posted yet.'),
     c.posts.map((p, i) => postEl(c, p, i, 'd')),
     form(['m:' + c.id], text => api('post', { id: c.id, text }),
-      field('textarea', 'm:' + c.id, { rows: 2, placeholder: c.agent ? `Message for ${c.agent}… (Ctrl+Enter sends)` : 'Message for the agents… (Ctrl+Enter sends)' }),
+      field('textarea', 'm:' + c.id, { rows: 2, placeholder: `Message for ${audience(c).join(', ') || 'all agents'}… (Ctrl+Enter sends)` }),
       h('div', {}, h('button', { class: 'primary' }, 'Send')))];
 }
 function needsEl(asks) {

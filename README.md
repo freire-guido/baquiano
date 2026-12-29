@@ -39,7 +39,7 @@ baq block T8 "No read access to gs://probe-data/shuffled" --as controls
 baq status T7 done --as probes
 ```
 
-`baq hyp` and `baq exp` add hypotheses and experiments. `baq --help` lists everything. `--wait SECS` on `ask` and `block` holds the agent until you reply.
+`baq hyp` and `baq exp` add hypotheses and experiments. `baq --help` lists everything. `--wait SECS` on `ask` and `block` holds the agent until you reply. An agent that leaves `baq inbox --wait` running in the background before it stops is woken by your next message on the board.
 
 ## Data
 
