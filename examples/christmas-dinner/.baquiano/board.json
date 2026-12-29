@@ -1,0 +1,362 @@
+{
+ "rev": 35,
+ "seq": {
+  "H": 2,
+  "E": 3,
+  "T": 11
+ },
+ "cards": {
+  "P": {
+   "id": "P",
+   "kind": "project",
+   "title": "Christmas dinner 2026",
+   "body": "",
+   "by": "guido",
+   "created": 1798053317,
+   "updated": 1798053317,
+   "posts": []
+  },
+  "H1": {
+   "id": "H1",
+   "kind": "hypothesis",
+   "title": "Dinner for six can be on the table at 15:00 on the 25th",
+   "body": "Main and dessert share one oven. Two guests are vegetarian.",
+   "by": "host",
+   "created": 1798053317,
+   "updated": 1798053317,
+   "posts": []
+  },
+  "H2": {
+   "id": "H2",
+   "kind": "hypothesis",
+   "title": "One wine can carry both the chicken and the mince pies",
+   "body": "",
+   "by": "host",
+   "created": 1798053317,
+   "updated": 1798053317,
+   "posts": []
+  },
+  "E1": {
+   "id": "E1",
+   "kind": "experiment",
+   "title": "Cook a roast chicken",
+   "body": "2.2 kg free-range bird. Target: 74\u00b0C in the thigh, crisp skin, rested by 14:45.",
+   "by": "roast",
+   "created": 1798053317,
+   "updated": 1798053332,
+   "posts": [
+    {
+     "kind": "note",
+     "by": "guido",
+     "role": "human",
+     "text": "Guests now arrive at 14:30, not 14:00. The 15:00 target stands.",
+     "ts": 1798053332,
+     "seen_by": []
+    }
+   ],
+   "hypothesis": "H1"
+  },
+  "E2": {
+   "id": "E2",
+   "kind": "experiment",
+   "title": "Bake mince pies for dessert",
+   "body": "12 pies, shortcrust, baked while the chicken rests.",
+   "by": "pastry",
+   "created": 1798053317,
+   "updated": 1798053317,
+   "posts": [],
+   "hypothesis": "H1"
+  },
+  "E3": {
+   "id": "E3",
+   "kind": "experiment",
+   "title": "Choose a wine",
+   "body": "",
+   "by": "cellar",
+   "created": 1798053317,
+   "updated": 1798053317,
+   "posts": [],
+   "hypothesis": "H2"
+  },
+  "T1": {
+   "id": "T1",
+   "kind": "task",
+   "title": "Dry-brine the bird overnight",
+   "body": "",
+   "by": "roast",
+   "created": 1798053318,
+   "updated": 1798053318,
+   "posts": [
+    {
+     "kind": "note",
+     "by": "roast",
+     "role": "agent",
+     "text": "Salted and uncovered in the fridge since 18:00 on the 23rd.",
+     "ts": 1798053318
+    },
+    {
+     "kind": "status",
+     "by": "roast",
+     "role": "agent",
+     "text": "running \u2192 done",
+     "ts": 1798053318
+    }
+   ],
+   "experiment": "E1",
+   "status": "done",
+   "agent": "roast"
+  },
+  "T2": {
+   "id": "T2",
+   "kind": "task",
+   "title": "Test roast on a small bird",
+   "body": "",
+   "by": "roast",
+   "created": 1798053318,
+   "updated": 1798053318,
+   "posts": [
+    {
+     "kind": "result",
+     "by": "roast",
+     "role": "agent",
+     "text": "1.8 kg bird: thigh hit 74\u00b0C after 68 min at 200\u00b0C fan. Skin crisp, breast slightly dry. Scaled to the 2.2 kg bird that is about 80 min, so in at 13:25. Timing plan attached.",
+     "ts": 1798053318,
+     "files": [
+      "66351e952670c-timings.txt"
+     ]
+    },
+    {
+     "kind": "status",
+     "by": "roast",
+     "role": "agent",
+     "text": "running \u2192 done",
+     "ts": 1798053318
+    }
+   ],
+   "experiment": "E1",
+   "status": "done",
+   "agent": "roast"
+  },
+  "T3": {
+   "id": "T3",
+   "kind": "task",
+   "title": "Decide on stuffing",
+   "body": "",
+   "by": "roast",
+   "created": 1798053318,
+   "updated": 1798053318,
+   "posts": [
+    {
+     "kind": "question",
+     "by": "roast",
+     "role": "agent",
+     "text": "Stuffing inside the bird or baked separately? Inside adds about 15 min and risks the 15:00 target. I recommend separately.",
+     "ts": 1798053318,
+     "open": true
+    }
+   ],
+   "experiment": "E1",
+   "status": "running",
+   "agent": "roast"
+  },
+  "T4": {
+   "id": "T4",
+   "kind": "task",
+   "title": "Roast and rest on the day",
+   "body": "",
+   "by": "roast",
+   "created": 1798053318,
+   "updated": 1798053318,
+   "posts": [],
+   "experiment": "E1",
+   "status": "planned",
+   "agent": "roast"
+  },
+  "T5": {
+   "id": "T5",
+   "kind": "task",
+   "title": "Test batch of pastry",
+   "body": "",
+   "by": "pastry",
+   "created": 1798053318,
+   "updated": 1798053318,
+   "posts": [
+    {
+     "kind": "result",
+     "by": "pastry",
+     "role": "agent",
+     "text": "6 pies, 18 min at 190\u00b0C fan: golden lids, no leaks with 3 mm pastry. Butter shortcrust held its shape; the lard version shrank.",
+     "ts": 1798053318
+    },
+    {
+     "kind": "status",
+     "by": "pastry",
+     "role": "agent",
+     "text": "running \u2192 done",
+     "ts": 1798053318
+    }
+   ],
+   "experiment": "E2",
+   "status": "done",
+   "agent": "pastry"
+  },
+  "T6": {
+   "id": "T6",
+   "kind": "task",
+   "title": "Get vegetarian mincemeat",
+   "body": "",
+   "by": "pastry",
+   "created": 1798053318,
+   "updated": 1798053318,
+   "posts": [
+    {
+     "kind": "blocker",
+     "by": "pastry",
+     "role": "agent",
+     "text": "The mincemeat in the cupboard contains beef suet. I need either a vegetarian jar bought by the 24th, or approval to make it from scratch (adds 40 min and needs brandy).",
+     "ts": 1798053318,
+     "open": true
+    }
+   ],
+   "experiment": "E2",
+   "status": "blocked",
+   "agent": "pastry"
+  },
+  "T7": {
+   "id": "T7",
+   "kind": "task",
+   "title": "Bake 12 pies while the chicken rests",
+   "body": "",
+   "by": "pastry",
+   "created": 1798053318,
+   "updated": 1798053318,
+   "posts": [],
+   "experiment": "E2",
+   "status": "planned",
+   "agent": "pastry"
+  },
+  "T8": {
+   "id": "T8",
+   "kind": "task",
+   "title": "Shortlist three bottles",
+   "body": "",
+   "by": "cellar",
+   "created": 1798053318,
+   "updated": 1798053318,
+   "posts": [
+    {
+     "kind": "note",
+     "by": "cellar",
+     "role": "agent",
+     "text": "Vouvray demi-sec (13 GBP), Pinot Noir (16 GBP), tawny port (19 GBP).",
+     "ts": 1798053318
+    },
+    {
+     "kind": "status",
+     "by": "cellar",
+     "role": "agent",
+     "text": "running \u2192 done",
+     "ts": 1798053318
+    }
+   ],
+   "experiment": "E3",
+   "status": "done",
+   "agent": "cellar"
+  },
+  "T9": {
+   "id": "T9",
+   "kind": "task",
+   "title": "Taste against chicken skin and mincemeat",
+   "body": "",
+   "by": "cellar",
+   "created": 1798053318,
+   "updated": 1798053318,
+   "posts": [
+    {
+     "kind": "result",
+     "by": "cellar",
+     "role": "agent",
+     "text": "Vouvray: good with both. Pinot Noir: good with chicken, harsh with mincemeat. Port: good with mincemeat only.",
+     "ts": 1798053318
+    },
+    {
+     "kind": "status",
+     "by": "cellar",
+     "role": "agent",
+     "text": "running \u2192 done",
+     "ts": 1798053318
+    }
+   ],
+   "experiment": "E3",
+   "status": "done",
+   "agent": "cellar"
+  },
+  "T10": {
+   "id": "T10",
+   "kind": "task",
+   "title": "Buy the pick",
+   "body": "",
+   "by": "cellar",
+   "created": 1798053318,
+   "updated": 1798053332,
+   "posts": [
+    {
+     "kind": "question",
+     "by": "cellar",
+     "role": "agent",
+     "text": "Is there a budget cap, and does anyone need an alcohol-free option?",
+     "ts": 1798053318,
+     "open": false
+    },
+    {
+     "kind": "reply",
+     "by": "guido",
+     "role": "human",
+     "text": "Under 20 GBP a bottle. One guest is driving, so add something alcohol-free.",
+     "ts": 1798053331,
+     "seen_by": [
+      "cellar"
+     ],
+     "re": 0
+    },
+    {
+     "kind": "status",
+     "by": "cellar",
+     "role": "agent",
+     "text": "planned \u2192 running",
+     "ts": 1798053332
+    },
+    {
+     "kind": "result",
+     "by": "cellar",
+     "role": "agent",
+     "text": "Bought two bottles of the Vouvray (13 GBP each) and a sparkling elderflower press\u00e9 (4 GBP) for the driver. Both are in the fridge door.",
+     "ts": 1798053332
+    },
+    {
+     "kind": "status",
+     "by": "cellar",
+     "role": "agent",
+     "text": "running \u2192 done",
+     "ts": 1798053332
+    }
+   ],
+   "experiment": "E3",
+   "status": "done",
+   "agent": "cellar"
+  },
+  "T11": {
+   "id": "T11",
+   "kind": "task",
+   "title": "Make gravy from the roasting juices",
+   "body": "",
+   "by": "guido",
+   "created": 1798053332,
+   "updated": 1798053332,
+   "posts": [],
+   "experiment": "E1",
+   "status": "planned",
+   "agent": null
+  }
+ }
+}
