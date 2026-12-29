@@ -23,7 +23,7 @@ The hypotheses and experiments are the human's structure. Work inside it: add ta
 
 Pass `--as <name>` on every call, with a short stable name for your role (`probes`, `ablations`). Environment variables do not persist between your shell calls, so do not rely on `BAQ_AGENT`.
 
-1. `baq show` to see the board, and `baq inbox --as <name>` for messages from the human.
+1. `baq show` to see the board, and `baq inbox --as <name>` for messages from the human. If `baq show` starts with "Guidance from the human", those are their standing instructions for this project: follow them.
 2. Put each step on the board when you start it, not after:
    `baq task E2 "Cache 9B activations, layers 10-14" -s running --as <name>`
 3. A `planned` task marked `unclaimed` is a request from the human. Take it with `baq status T7 running --as <name>`.

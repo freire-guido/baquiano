@@ -25,6 +25,8 @@ Agents working anywhere under the project directory can find the board on their 
 
 For agents on a remote machine, run `baq serve` there and forward the port: `ssh -L 8787:localhost:8787 host`.
 
+Standing instructions for agents (for example which resources they may use without asking) live in `.baquiano/guidance.md`. `baq init` copies it from the template `guidance.md` in this repo, and `baq serve` does the same for a board that has none; edit the copy for that project, and the template for what new projects should start with. Agents see the file at the top of `baq show`; the **Guidance** button on the page shows it to you.
+
 ## What agents do
 
 ```sh

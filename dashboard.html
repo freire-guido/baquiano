@@ -125,6 +125,7 @@ main > h3:first-child { margin-top: 0; }
   <span id="summary" class="dim small"></span>
   <span class="spacer"></span>
   <label class="dim small"><input type="checkbox" id="archived"> show archived</label>
+  <button id="b-guidance" title="Your standing instructions to agents in this project">Guidance</button>
   <button id="b-activity">Activity</button>
   <button id="b-exp">+ Experiment</button>
 </header>
@@ -143,7 +144,8 @@ const TONE = { question: 'q', blocker: 'block', blocked: 'block', result: 'res' 
 const drafts = {};            // text being typed, kept across re-renders
 let B = null;                 // the board
 let tab = null;               // main area: null = all experiments, or a hypothesis id
-let view = null;              // drawer: {id} | {activity: true} | {create: kind}
+let view = null;              // drawer: {id} | {activity: true} | {guidance: true} | {create: kind}
+let G = null;                 // the guidance file: {path, text}
 let editing = null;           // id of the card whose title and description are being edited
 let showArchived = false, sideOpen = localStorage.getItem('baq-side') !== '0';
 const $ = s => document.querySelector(s);
@@ -191,9 +193,13 @@ async function api(op, args) {
   await load(true);
   return j;
 }
+async function loadGuidance() {
+  try { const r = await fetch('/api/guidance'); G = r.ok ? await r.json() : { stale: true }; } catch (e) { G = null; }
+  render();
+}
 // Where you are is kept in the URL (#H1, #E3, #H1/E3, #activity) so it can be linked.
 function place() {
-  const parts = [tab, view && (view.id || (view.activity && 'activity'))].filter(Boolean);
+  const parts = [tab, view && (view.id || (view.activity && 'activity') || (view.guidance && 'guidance'))].filter(Boolean);
   history.replaceState(null, '', parts.length ? '#' + parts.join('/') : location.pathname);
   editing = null; render();
 }
@@ -204,6 +210,7 @@ function fromHash() {
   tab = null; view = null;
   for (const part of location.hash.slice(1).split('/').filter(Boolean)) {
     if (part === 'activity') view = { activity: true };
+    else if (part === 'guidance') { view = { guidance: true }; loadGuidance(); }
     else if (/^h\d+$/i.test(part)) tab = part.toUpperCase();
     else view = { id: part.toUpperCase() };
   }
@@ -437,6 +444,14 @@ function activityView() {
           : h('div', { class: 'post' }, h('div', { class: 'row' }, chip('new ' + x.c.kind), h('b', {}, x.c.by), when(x.ts)))]),
   ];
 }
+function guidanceView() {
+  return [
+    drawerHead(h('b', {}, 'Guidance'), spacer()),
+    G && G.stale && h('div', { class: 'dim item' }, 'Restart `baq serve` to see the guidance here.'),
+    (!G || !G.stale) && h('div', { class: 'dim small item' }, 'Your standing instructions to agents in this project. Agents see them at the top of `baq show`. To change them, edit ', h('code', {}, G ? G.path : '…'), '.'),
+    G && !G.stale && (G.text ? h('div', { class: 'body' }, linkify(G.text)) : h('div', { class: 'dim item' }, 'The file is empty or does not exist yet.')),
+  ];
+}
 
 // ---------------------------------------------------------------- render
 
@@ -468,7 +483,7 @@ function render() {
   } else fill($('main'), boardPage(exps, tasks, asks));
 
   const card = view && view.id && B.cards[view.id];
-  const content = card ? cardView(card) : view && view.create ? createView(view.create) : view && view.activity ? activityView() : null;
+  const content = card ? cardView(card) : view && view.create ? createView(view.create) : view && view.activity ? activityView() : view && view.guidance ? guidanceView() : null;
   $('#drawer').hidden = !content;
   document.body.classList.toggle('open', !!content);
   fill($('#drawer'), content);
@@ -480,6 +495,7 @@ function render() {
 $('#b-side').onclick = () => { sideOpen = !sideOpen; localStorage.setItem('baq-side', sideOpen ? '1' : '0'); render(); };
 $('#project').onclick = () => open({ id: 'P' });
 $('#b-activity').onclick = () => open({ activity: true });
+$('#b-guidance').onclick = () => { open({ guidance: true }); loadGuidance(); };
 $('#b-exp').onclick = () => { drafts['c:hyp'] = tab || ''; open({ create: 'experiment' }); };
 $('#archived').onchange = e => { showArchived = e.target.checked; render(); };
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && view) open(null); });

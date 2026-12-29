@@ -24,6 +24,9 @@ HERE = Path(__file__).resolve().parent
 KINDS = {"hypothesis": "H", "experiment": "E", "task": "T"}
 STATUSES = ["planned", "running", "blocked", "done"]  # of a task
 MAX_ATTACH = 25 * 1024 * 1024
+# Standing instructions from the human live in .baquiano/guidance.md; a new
+# project starts from the template next to this script.
+TEMPLATE = HERE / "guidance.md"
 
 
 class Err(Exception):
@@ -52,6 +55,18 @@ def short(text, n=70):
 
 
 # ---------------------------------------------------------------- store
+
+def guidance(d):
+    try:
+        return (d / "guidance.md").read_text(errors="replace").strip()
+    except OSError:
+        return ""
+
+
+def seed_guidance(d):
+    if TEMPLATE.is_file() and not (d / "guidance.md").exists():
+        shutil.copyfile(TEMPLATE, d / "guidance.md")
+
 
 def find_dir():
     if os.environ.get("BAQ_DIR"):
@@ -330,6 +345,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/board":
             return self.reply(200, (d / "board.json").read_bytes(),
                               headers=[("Cache-Control", "no-store")])
+        if path == "/api/guidance":
+            return self.reply(200, {"path": str(d / "guidance.md"), "text": guidance(d)},
+                              headers=[("Cache-Control", "no-store")])
         if path.startswith("/files/"):
             f = d / "files" / Path(unquote(path[7:])).name
             if f.is_file():
@@ -446,14 +464,20 @@ def run(a):
                    "by": human(), "created": now(), "updated": now(), "posts": []}
         b = {"rev": 0, "seq": {}, "cards": {"P": project}}
         (d / "board.json").write_text(json.dumps(b, indent=1))
-        print(f"created {d}\nnext: baq serve")
+        seed_guidance(d)
+        print(f"created {d}\nnext: edit {d / 'guidance.md'} if this project needs different guidance, then baq serve")
         return
     d = find_dir()
     if a.cmd == "serve":
+        seed_guidance(d)  # for boards made before guidance existed
         serve(d, a.host, a.port)
     elif a.cmd == "show":
         with board(d) as b:
-            print(show_card(b, a.id) if a.id else show_board(b))
+            if a.id:
+                print(show_card(b, a.id))
+            else:
+                g = guidance(d)
+                print((f"Guidance from the human ({d / 'guidance.md'}):\n{g}\n\n" if g else "") + show_board(b))
     elif a.cmd == "inbox":
         print(inbox(d, a.me, a.peek))
     elif a.cmd in ("hyp", "exp", "task"):
