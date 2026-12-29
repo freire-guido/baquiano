@@ -12,7 +12,9 @@ import mimetypes
 import os
 import re
 import shutil
+import subprocess
 import sys
+import threading
 import time
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,9 +26,10 @@ HERE = Path(__file__).resolve().parent
 KINDS = {"hypothesis": "H", "experiment": "E", "task": "T"}
 STATUSES = ["planned", "running", "blocked", "done"]  # of a task
 MAX_ATTACH = 25 * 1024 * 1024
-# Standing instructions from the human live in .baquiano/guidance.md; a new
-# project starts from the template next to this script.
-TEMPLATE = HERE / "guidance.md"
+# Files the human edits per project in .baquiano/; a new project starts from the
+# copies next to this script. guidance.md: standing instructions for agents.
+# mentor-update.md: the brief for the "Mentor update" button.
+TEMPLATES = ["guidance.md", "mentor-update.md"]
 
 
 class Err(Exception):
@@ -63,9 +66,10 @@ def guidance(d):
         return ""
 
 
-def seed_guidance(d):
-    if TEMPLATE.is_file() and not (d / "guidance.md").exists():
-        shutil.copyfile(TEMPLATE, d / "guidance.md")
+def seed(d):
+    for name in TEMPLATES:
+        if (HERE / name).is_file() and not (d / name).exists():
+            shutil.copyfile(HERE / name, d / name)
 
 
 def find_dir():
@@ -213,7 +217,10 @@ def attach(d, paths):
             raise Err(f"{p} is over 25 MB: attach a plot or summary and mention big artifacts by path")
         (d / "files").mkdir(exist_ok=True)
         name = f"{time.time_ns() // 1000:x}-{src.name}"
-        shutil.copyfile(src, d / "files" / name)
+        if src.resolve().parent == (d / "files").resolve():
+            name = src.name  # already on the board: point at it, do not copy it again
+        else:
+            shutil.copyfile(src, d / "files" / name)
         names.append(name)
     return names
 
@@ -325,6 +332,23 @@ def wait_reply(d, cid, idx, secs, me):
 
 # ---------------------------------------------------------------- dashboard server
 
+def draft_update(d, cid):
+    """The "Mentor update" button: a fresh headless Claude, allowed only to read files
+    and run baq, follows .baquiano/mentor-update.md and posts its draft on the card."""
+    prompt = (d / "mentor-update.md").read_text().replace("{id}", cid)
+    cmd = ["claude", "-p", prompt, "--allowedTools", "Bash(baq *)", "Read", "Glob", "Grep"]
+    with open(d / "mentor-update.log", "ab") as log:
+        try:
+            ok = subprocess.run(cmd, cwd=d.parent, env={**os.environ, "BAQ_DIR": str(d)}, timeout=900,
+                                stdin=subprocess.DEVNULL, stdout=log, stderr=log).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            ok = False
+    if not ok:
+        with board(d, write=True) as b:
+            add_post(b, cid, "note", f"The mentor update could not be drafted; see {d / 'mentor-update.log'}.",
+                     "mentor-update", "agent")
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -391,10 +415,15 @@ class Handler(BaseHTTPRequestHandler):
                     add_post(b, a["id"], kind, a["text"], me, "human", re_idx=a.get("re"))
                 elif op == "close":
                     get(b, a["id"])["posts"][a["idx"]]["open"] = False
+                elif op == "draft":
+                    if get(b, a["id"])["kind"] != "experiment":
+                        raise Err("mentor updates are drafted per experiment")
                 else:
                     raise Err("unknown op")
         except (Err, KeyError, IndexError, TypeError, ValueError, AttributeError) as e:
             return self.reply(400, {"error": str(e) or type(e).__name__})
+        if op == "draft":
+            threading.Thread(target=draft_update, args=(self.server.dir, a["id"]), daemon=True).start()
         self.reply(200, out)
 
 
@@ -477,12 +506,12 @@ def run(a):
                    "by": human(), "created": now(), "updated": now(), "posts": []}
         b = {"rev": 0, "seq": {}, "cards": {"P": project}}
         (d / "board.json").write_text(json.dumps(b, indent=1))
-        seed_guidance(d)
+        seed(d)
         print(f"created {d}\nnext: edit {d / 'guidance.md'} if this project needs different guidance, then baq serve")
         return
     d = find_dir()
     if a.cmd == "serve":
-        seed_guidance(d)  # for boards made before guidance existed
+        seed(d)  # for boards made before these files existed
         serve(d, a.host, a.port)
     elif a.cmd == "show":
         with board(d) as b:

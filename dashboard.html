@@ -441,6 +441,7 @@ function postEl(c, p, i, where) {
     h('div', { class: 'row' }, chip(p.kind, p.role === 'human' ? 'human' : TONE[p.kind]), h('b', {}, p.by), when(p.ts),
       p.open && h('span', { class: 'small dim' }, 'waiting on you'),
       spacer(),
+      h('a', { class: 'cardlink dim small', title: 'Copy the text as written, for pasting elsewhere', onclick: () => navigator.clipboard.writeText(p.text) }, 'copy'),
       p.role === 'human' && h('span', { class: 'small dim' }, p.seen_by.length ? 'read by ' + p.seen_by.join(', ') : 'not read yet')),
     re && h('div', { class: 'quote dim' }, snip(re.text, 110)),
     h('div', { class: 'text md' }, md(p.text)),
@@ -491,6 +492,7 @@ function needsEl(asks) {
 
 // ---------------------------------------------------------------- board: experiments as lanes, tasks as tiles
 
+const drafting = {};          // experiment id -> its post count when a mentor update was requested
 let dragging = null;          // id of the task tile being dragged
 // What a card is waiting on: results posted, open asks, messages the agent has not read.
 function flags(c) {
@@ -536,6 +538,10 @@ function lanes(exps, tasks, showHyp) {
           hy && h('span', { class: 'id', title: hy.title }, hy.id),
           h('span', { class: 'small dim' }, [plural(mine.length, 'task'), ...agents.map(a => '@' + a)].join(' · ')),
           flags(e), spacer(),
+          h('button', { title: 'Have a fresh Claude draft a Slack update on this experiment for your mentor; it is posted on this experiment\'s thread',
+              disabled: drafting[e.id] === e.posts.length,
+              onclick: async () => { drafting[e.id] = e.posts.length; if (!await api('draft', { id: e.id })) delete drafting[e.id]; render(); } },
+            drafting[e.id] === e.posts.length ? 'Drafting…' : 'Mentor update'),
           h('button', { title: 'Add a task to this experiment', onclick: () => { drafts['c:exp'] = e.id; open({ create: 'task' }); } }, '+ Task')),
         STATUSES.map(s => cell(e, s, mine.filter(t => t.status === s)))];
     }));
